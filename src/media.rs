@@ -358,3 +358,157 @@ pub fn encode(path: &str, out: &str, chain: &str, image: bool) -> Result<()> {
     encoding(&mut c, out, image);
     run(&mut c)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn args(c: &Command) -> Vec<String> {
+        c.get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
+    }
+    fn frame_bytes(w: usize, h: usize, fill: u8) -> Vec<u8> {
+        let mut v = format!("P5\n{w} {h}\n255\n").into_bytes();
+        v.extend_from_slice(&vec![fill; w * h]);
+        v
+    }
+    #[test]
+    fn extension_and_format_table() {
+        assert_eq!(ext("clip.MP4"), "mp4");
+        assert_eq!(ext("noext"), "");
+        assert!(still("a.png") && still("a.JPEG") && !still("a.mkv"));
+        assert_eq!(formats("a.png").unwrap(), "png_pipe");
+        assert_eq!(formats("a.jpeg").unwrap(), "jpeg_pipe");
+        assert_eq!(formats("a.bmp").unwrap(), "bmp_pipe");
+        assert_eq!(formats("a.tif").unwrap(), "tiff_pipe");
+        assert_eq!(formats("a.webp").unwrap(), "webp_pipe");
+        assert_eq!(formats("a.webm").unwrap(), "matroska,webm");
+        assert_eq!(formats("a.mov").unwrap(), "mov,mp4,m4a,3gp,3g2,mj2");
+        assert_eq!(formats("a.avi").unwrap(), "avi");
+        assert!(formats("a.xyz").is_err());
+        assert!(formats("a").is_err());
+        assert_eq!(
+            resize(8),
+            "scale=iw*8:ih*8:flags=lanczos+accurate_rnd+bitexact"
+        );
+    }
+    #[test]
+    fn subprocess_command_builders() {
+        let mut c = ff();
+        input(&mut c, "in.mkv").unwrap();
+        let a = args(&c);
+        assert!(a.contains(&"matroska,webm".to_string()));
+        assert_eq!(a.last().map(String::as_str), Some("in.mkv"));
+        assert!(input(&mut ff(), "in.xyz").is_err());
+        let p = probe("v.mp4").unwrap();
+        assert!(p.get_program().to_string_lossy().contains("ffprobe"));
+        assert!(probe("v.xyz").is_err());
+        let mut img = Command::new("encode");
+        encoding(&mut img, "out.png", true);
+        let a = args(&img);
+        assert!(a.contains(&"rgba64be".to_string()));
+        assert!(!a.contains(&"-fps_mode".to_string()));
+        let mut mkv = Command::new("encode");
+        encoding(&mut mkv, "out.mkv", false);
+        let a = args(&mkv);
+        assert!(a.contains(&"ffv1".to_string()) && a.contains(&"flac".to_string()));
+        assert!(a.contains(&"-fps_mode".to_string()));
+        let mut mp4 = Command::new("encode");
+        encoding(&mut mp4, "out.mp4", false);
+        assert!(args(&mp4).contains(&"libx264".to_string()));
+    }
+    #[test]
+    fn pgm_frames_and_limits() {
+        let one = frame_bytes(4, 3, 7);
+        let f = pgm(&one, 8, 64).unwrap();
+        assert_eq!((f[0].w, f[0].h), (4, 3));
+        assert!(f[0].pixels.iter().all(|&p| p == 7));
+        let two = [frame_bytes(2, 2, 1), frame_bytes(2, 2, 2)].concat();
+        assert_eq!(pgm(&two, 8, 64).unwrap().len(), 2);
+        assert!(pgm(b"", 8, 64).is_err());
+        assert!(pgm(b"P6\n2 2\n255\nabcd", 8, 64).is_err());
+        assert!(pgm(b"P5\n0 2\n255\nab", 8, 64).is_err());
+        assert!(pgm(b"P5\n9 2\n255\nab", 8, 64).is_err());
+        assert!(pgm(b"P5\n2 2\n254\nabcd", 8, 64).is_err());
+        assert!(pgm(b"P5\n2 2\n255 abcd", 8, 64).is_err());
+        assert!(pgm(b"P5\n2 2\n255\nabc", 8, 64).is_err());
+        assert!(pgm(&frame_bytes(4, 4, 0), 8, 15).is_err());
+        assert!(pgm(&[one, b" ".to_vec()].concat(), 8, 64).is_err());
+        let overflow = b"P5\n18446744073709551615 18446744073709551615\n255\n";
+        assert!(pgm(overflow, usize::MAX, usize::MAX).is_err());
+        assert!(pgm(b"P5\n\xFF 2\n255\nab", 8, 64).is_err());
+    }
+    #[test]
+    fn staging_directory_lifecycle() {
+        let _guard = STAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("dme-stage-{}-{}", std::process::id(), line!()));
+        fs::create_dir_all(&root).unwrap();
+        let stage = Stage::new(&root.join("out.png")).unwrap();
+        assert!(stage.0.is_dir());
+        assert!(stage.file("candidate.png").unwrap().ends_with("candidate.png"));
+        let dir = stage.0.clone();
+        drop(stage);
+        assert!(!dir.exists());
+        assert!(Stage::new(&root.join("missing").join("out.png")).is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+    static STAGE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    #[test]
+    fn staging_exhaustion_reports_error() {
+        let _guard = STAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!(
+            "dme-stage-full-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let start = SEQ.load(Ordering::Relaxed);
+        for i in 0..1024 {
+            fs::create_dir(root.join(format!(".dme-stage-{}-{}", std::process::id(), start + i)))
+                .unwrap();
+        }
+        let error = Stage::new(&root.join("out.png"))
+            .err()
+            .expect("staging must be exhausted");
+        assert_eq!(
+            error.to_string(),
+            "Cannot create private staging directory"
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn full_requires_exactly_one_frame() {
+        let shim = crate::testutil::Shim::new(&[(
+            "ffmpeg",
+            "#!/bin/sh\nprintf 'P5\\n2 2\\n255\\nabcdP5\\n2 2\\n255\\nefgh'\n",
+        )]);
+        let path = shim.path().join("in.png");
+        assert_eq!(
+            full(path.to_str().unwrap()).unwrap_err().to_string(),
+            "Expected one image frame"
+        );
+        drop(shim);
+        let shim = crate::testutil::Shim::new(&[(
+            "ffmpeg",
+            "#!/bin/sh\nprintf 'P5\\n2 2\\n255\\nabcd'\n",
+        )]);
+        let path = shim.path().join("in.png");
+        let f = full(path.to_str().unwrap()).unwrap();
+        assert_eq!((f.w, f.h), (2, 2));
+        assert_eq!(f.pixels, b"abcd".to_vec());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn subprocess_status_and_capture_limits() {
+        assert!(run(&mut Command::new("false")).is_err());
+        run(&mut Command::new("true")).unwrap();
+        let mut ok = Command::new("sh");
+        ok.args(["-c", "printf abc"]);
+        assert_eq!(capture(&mut ok, 10).unwrap(), b"abc".to_vec());
+        let mut big = Command::new("sh");
+        big.args(["-c", "printf 0123456789"]);
+        assert!(capture(&mut big, 5).is_err());
+        assert!(capture(&mut Command::new("false"), 10).is_err());
+    }
+}

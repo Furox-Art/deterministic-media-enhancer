@@ -191,18 +191,19 @@ fn pass(src: &[u8], guide: &[u8], w: usize, h: usize, sigma: i64, final_pass: bo
             }
         }
     }
-    accum
-        .iter()
-        .zip(weights)
-        .zip(src)
-        .map(|((&a, b), &s)| {
-            if b == 0 {
-                s
-            } else {
-                round_div(a, b).clamp(0, 255) as u8
-            }
-        })
-        .collect()
+    // Every pixel lies under at least one grid tile, so weights are positive;
+    // keeping the source where a weight is absent makes that invariant explicit.
+    combine(src, &accum, &weights)
+}
+
+fn combine(src: &[u8], accum: &[i64], weights: &[i64]) -> Vec<u8> {
+    let mut out = src.to_vec();
+    for (o, (&a, &b)) in out.iter_mut().zip(accum.iter().zip(weights)) {
+        if b > 0 {
+            *o = round_div(a, b).clamp(0, 255) as u8
+        }
+    }
+    out
 }
 pub fn restore(src: &[u8], w: usize, h: usize) -> Result<(Vec<u8>, i64)> {
     if w < 32 || h < 32 || w.checked_mul(h) != Some(src.len()) || src.len() > LIMIT {
@@ -221,6 +222,20 @@ pub fn soften(src: &[u8], filtered: &[u8]) -> Vec<u8> {
         .zip(filtered)
         .map(|(&a, &b)| ((a as u16 + b as u16 + 1) / 2) as u8)
         .collect()
+}
+
+/// Read one length-prefixed frame body: one lead byte then the remainder.
+fn read_frame(r: &mut impl Read, buffer: &mut [u8]) -> Result<bool> {
+    loop {
+        match r.read(&mut buffer[..1]) {
+            Ok(0) => return Ok(false),
+            Ok(_) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    r.read_exact(&mut buffer[1..])?;
+    Ok(true)
 }
 
 pub fn encode_native(
@@ -307,13 +322,9 @@ pub fn encode_native(
     let mut processed = 0u64;
     let mut sigma_sum = 0i64;
     loop {
-        match src.read(&mut buffer[..1]) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e.into()),
+        if !read_frame(&mut src, &mut buffer)? {
+            break;
         }
-        src.read_exact(&mut buffer[1..])?;
         let (restored, sigma) = if matches!(preset, "bm3d" | "bm3d-soft") {
             let (p, s) = restore(&buffer[..n], w, h)?;
             (
@@ -423,5 +434,157 @@ mod tests {
         };
         assert!(sse(&out) < sse(&noisy));
         assert_eq!(out, restore(&noisy, w, h).unwrap().0);
+    }
+    #[test]
+    fn estimate_small_and_starts() {
+        assert_eq!(estimate(&vec![9u8; 64], 8, 8), 0);
+        assert_eq!(starts(32), [0usize, 4, 8, 12, 16, 20, 24]);
+        let unaligned = starts(33);
+        assert_eq!(unaligned.len(), 8);
+        assert_eq!(*unaligned.last().unwrap(), 25);
+    }
+    #[test]
+    fn size_and_mode_guards() {
+        assert!(restore(&vec![0u8; 31 * 32], 31, 32).is_err());
+        assert!(restore(&vec![0u8; 100], 32, 32).is_err());
+        assert!(restore(&vec![0u8; 42], 6, 7).is_err());
+        let flat = vec![128u8; 32 * 32];
+        assert_eq!(restore(&flat, 32, 32).unwrap(), (flat.clone(), 0));
+        assert!(encode_native("in.png", "out.png", 31, 32, None, 2, 0, "bm3d").is_err());
+        let short = crate::video::Timeline {
+            width: 64,
+            height: 64,
+            pts: vec![0, 16667],
+            tail: 16667,
+        };
+        assert!(encode_native("in.mkv", "out.mkv", 64, 64, Some(&short), 2, 0, "bm3d").is_err());
+        let late = crate::video::Timeline {
+            width: 64,
+            height: 64,
+            pts: vec![3000, 19667, 36333],
+            tail: 16667,
+        };
+        assert!(encode_native("in.mkv", "out.mkv", 64, 64, Some(&late), 2, 0, "bm3d").is_err());
+    }
+    #[test]
+    fn fixture_is_portable_and_deterministic() {
+        let a = fixture().unwrap();
+        assert_eq!(a.len(), 64 * 64);
+        assert_eq!(a, fixture().unwrap());
+    }
+    struct Flaky {
+        data: Vec<u8>,
+        pos: usize,
+        interrupted: bool,
+    }
+    impl Read for Flaky {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if !self.interrupted {
+                self.interrupted = true;
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            let n = buf.len().min(self.data.len() - self.pos);
+            buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+            self.pos += n;
+            Ok(n)
+        }
+    }
+    struct Failing;
+    impl Read for Failing {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::from(std::io::ErrorKind::Other))
+        }
+    }
+    #[test]
+    fn frame_read_handles_interrupts_errors_and_eof() {
+        let mut buffer = [0u8; 4];
+        let mut flaky = Flaky {
+            data: vec![1, 2, 3, 4],
+            pos: 0,
+            interrupted: false,
+        };
+        assert!(read_frame(&mut flaky, &mut buffer).unwrap());
+        assert_eq!(buffer, [1, 2, 3, 4]);
+        assert!(!read_frame(&mut flaky, &mut buffer).unwrap());
+        assert!(read_frame(&mut Failing, &mut buffer).is_err());
+        let mut empty: &[u8] = &[];
+        assert!(!read_frame(&mut empty, &mut buffer).unwrap());
+        let mut short: &[u8] = &[9, 1];
+        assert!(read_frame(&mut short, &mut buffer).is_err());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn native_encode_counts_frames_and_errors() {
+        let script = |bytes: usize| {
+            format!(
+                "#!/bin/sh\ncase \" $* \" in\n  *\" pipe:0 \"*) cat >/dev/null; exit 0 ;;\n  \
+                 *\" pipe:1 \"*) head -c {bytes} /dev/zero ;;\nesac\n"
+            )
+        };
+        let shim = crate::testutil::Shim::new(&[("ffmpeg", &script(6144))]);
+        let base = shim.path().join("in.png");
+        let out = shim.path().join("out.png");
+        let error = encode_native(
+            base.to_str().unwrap(),
+            out.to_str().unwrap(),
+            32,
+            32,
+            None,
+            2,
+            0,
+            "bm3d",
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Native BM3D encode failed or frame count differs"
+        );
+        drop(shim);
+        let shim = crate::testutil::Shim::new(&[("ffmpeg", &script(3072))]);
+        let base = shim.path().join("in.png");
+        let out = shim.path().join("out.png");
+        encode_native(
+            base.to_str().unwrap(),
+            out.to_str().unwrap(),
+            32,
+            32,
+            None,
+            2,
+            0,
+            "bm3d",
+        )
+        .unwrap();
+    }
+    #[test]
+    fn combine_keeps_uncovered_pixels() {
+        assert_eq!(combine(&[5, 7, 9], &[0, 12, 0], &[0, 2, 0]), vec![5, 6, 9]);
+        assert_eq!(combine(&[200], &[900], &[4]), vec![225]);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn native_video_encode_interpolates_to_target_fps() {
+        let script = "#!/bin/sh\ncase \" $* \" in\n  *\" pipe:0 \"*) cat >/dev/null; exit 0 ;;\n  \
+                      *\" pipe:1 \"*) head -c 9216 /dev/zero ;;\nesac\n";
+        let probe = "#!/bin/sh\ncase \"$*\" in\n  *avg_frame_rate*) printf '60/1\\n' ;;\nesac\n";
+        let shim = crate::testutil::Shim::new(&[("ffmpeg", script), ("ffprobe", probe)]);
+        let base = shim.path().join("in.mkv");
+        let out = shim.path().join("out.mkv");
+        let timeline = crate::video::Timeline {
+            width: 32,
+            height: 32,
+            pts: vec![0, 16667, 33333],
+            tail: 16667,
+        };
+        encode_native(
+            base.to_str().unwrap(),
+            out.to_str().unwrap(),
+            32,
+            32,
+            Some(&timeline),
+            2,
+            60,
+            "blind",
+        )
+        .unwrap();
     }
 }

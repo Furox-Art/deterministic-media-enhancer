@@ -359,4 +359,61 @@ mod tests {
         let d = frame(128, 128, |_, _| 128);
         assert!(!compare(&c, &d, &measure(&c)).unwrap().accepted);
     }
+    #[test]
+    fn measure_zero_branches() {
+        let stripes = frame(8, 8, |x, _| if x % 4 < 2 { 60 } else { 200 });
+        let m = measure(&stripes);
+        assert_eq!(m.flat, 0);
+        assert_eq!(m.noise, 0);
+        assert_eq!(m.block, 100);
+        assert_eq!((m.edge, m.curvature), (140, 100));
+    }
+    #[test]
+    fn compare_dimensions_and_combined_candidate() {
+        let stripes = frame(8, 8, |x, _| if x % 4 < 2 { 60 } else { 200 });
+        let m = measure(&stripes);
+        assert_eq!(compare(&stripes, &stripes, &m).unwrap().noise_delta, 0);
+        let mut narrow = stripes.clone();
+        narrow.w -= 1;
+        assert!(compare(&stripes, &narrow, &m).is_err());
+        let empty = Frame {
+            w: 0,
+            h: 0,
+            pixels: vec![],
+        };
+        assert!(compare(&stripes, &empty, &m).is_err());
+        let both = Metrics {
+            frames: 1,
+            noise: 100,
+            block: 150,
+            edge: 30,
+            curvature: 50,
+            flat: 0,
+        };
+        assert!(candidates(&both).iter().any(|(n, _)| *n == "combined"));
+    }
+    #[cfg(unix)]
+    #[test]
+    fn optimize_rejects_sample_count_change() {
+        let frame = "{ printf 'P5\\n4 4\\n255\\n'; head -c 16 /dev/zero; }";
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *hqdn3d*) {frame}; {frame} ;;\n  *) {frame} ;;\nesac\n"
+        );
+        let shim = crate::testutil::Shim::new(&[("ffmpeg", &script)]);
+        let m = Metrics {
+            frames: 1,
+            noise: 200,
+            block: 100,
+            edge: 0,
+            curvature: 0,
+            flat: 50,
+        };
+        let path = shim.path().join("in.png");
+        assert_eq!(
+            optimize(path.to_str().unwrap(), true, &m, 2)
+                .unwrap_err()
+                .to_string(),
+            "Optimization sample count differs"
+        );
+    }
 }

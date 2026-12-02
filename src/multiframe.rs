@@ -810,6 +810,395 @@ mod tests {
             out.pixels
         );
     }
+    struct InterruptedOnce(u8);
+    impl std::io::Read for InterruptedOnce {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            self.0 += 1;
+            Err(std::io::Error::from(if self.0 == 1 {
+                std::io::ErrorKind::Interrupted
+            } else {
+                std::io::ErrorKind::Other
+            }))
+        }
+    }
+    struct Feed(Vec<u8>);
+    impl std::io::Read for Feed {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = buf.len().min(self.0.len());
+            buf[..n].copy_from_slice(&self.0[..n]);
+            self.0.drain(..n);
+            Ok(n)
+        }
+    }
+    #[test]
+    fn frame_reader_paths() {
+        let mut f = Rgb::new(4, 4);
+        assert!(f.read(&mut Feed(vec![7u8; 48])).unwrap());
+        assert!(f.pixels.iter().all(|&p| p == 7));
+        assert!(f.read(&mut InterruptedOnce(0)).is_err());
+        assert!(!f.read(&mut Feed(Vec::new())).unwrap());
+    }
+    #[test]
+    fn registration_and_tile_guards() {
+        let a = Rgb::new(32, 32);
+        let s = register(&a, &Rgb::new(32, 30));
+        assert!(!s.accepted && s.dx == 0 && s.dy == 0);
+        let small = Rgb::new(10, 10);
+        let (out, phases) = local_fuse(&small, &[&small], true);
+        assert_eq!(phases, [0u64; 4]);
+        assert_eq!(out.pixels.len(), 20 * 20 * 3);
+    }
+    static GPU_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    #[test]
+    fn cuda_helper_and_encode_guards() {
+        let _guard = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let helper = std::env::current_exe().unwrap().with_file_name("dme-cuda");
+        let _ = std::fs::remove_file(&helper);
+        assert!(GpuCubic::new(32, 32).is_err());
+        let short = crate::video::Timeline {
+            width: 64,
+            height: 64,
+            pts: vec![0, 16667],
+            tail: 16667,
+        };
+        assert!(encode_multi("in.mkv", "out.mkv", &short, "multiframe").is_err());
+        let tiny = crate::video::Timeline {
+            width: 31,
+            height: 64,
+            pts: vec![0, 16667, 33333],
+            tail: 16667,
+        };
+        assert!(encode_multi("in.mkv", "out.mkv", &tiny, "multiframe").is_err());
+        let huge = crate::video::Timeline {
+            width: 2000,
+            height: 1200,
+            pts: vec![0, 16667, 33333],
+            tail: 16667,
+        };
+        assert!(encode_multi("in.mkv", "out.mkv", &huge, "multiframe").is_err());
+    }
+    #[test]
+    fn fuse_requires_bidirectional_registration() {
+        let c = sample(0, 0);
+        let mut nb = Rgb::new(96, 80);
+        for y in 0..nb.h {
+            for x in 0..nb.w {
+                let (dx, dy) = if x < 67 && y < 45 {
+                    (-2, 2)
+                } else {
+                    (-1, 1)
+                };
+                let mut v = truth(2 * x + dx, 2 * y + dy);
+                if (30..46).contains(&x) && (26..42).contains(&y) {
+                    v += 40
+                }
+                let i = (y * nb.w + x) as usize * 3;
+                nb.pixels[i..i + 3].fill(v.clamp(0, 255) as u8)
+            }
+        }
+        assert!(register(&c, &nb).accepted);
+        assert!(!register(&nb, &c).accepted);
+        let base = fuse(&c, None, None, &mut Stats::default());
+        let mut stats = Stats::default();
+        let out = fuse(&c, Some(&nb), None, &mut stats);
+        assert_eq!(stats.neighbors, 0);
+        assert_eq!(out.pixels, base.pixels);
+    }
+    #[test]
+    fn fuse_skips_occluded_pixels() {
+        let c = sample(0, 0);
+        let mut nb = sample(1, 0);
+        for y in 30..46 {
+            for x in 40..56 {
+                let i = (y * nb.w + x) as usize * 3;
+                for p in &mut nb.pixels[i..i + 3] {
+                    *p = p.saturating_add(40)
+                }
+            }
+        }
+        assert!(register(&c, &nb).accepted);
+        let base = fuse(&c, None, None, &mut Stats::default());
+        let mut stats = Stats::default();
+        let out = fuse(&c, Some(&nb), None, &mut stats);
+        assert_eq!(stats.neighbors, 1);
+        for y in 60..92 {
+            for x in 80..112 {
+                for ch in 0..3 {
+                    assert_eq!(out.at(x, y, ch), base.at(x, y, ch));
+                }
+            }
+        }
+        let changed = (20..60)
+            .flat_map(|y| (20..80).map(move |x| (x, y)))
+            .filter(|&(x, y)| out.at(x, y, 0) != base.at(x, y, 0))
+            .count();
+        assert!(changed > 0);
+    }
+    #[test]
+    fn local_fusion_skips_occluded_pixels() {
+        let c = sample(0, 0);
+        let mut nb = sample(1, 0);
+        for y in 34..38 {
+            for x in 44..48 {
+                let i = (y * nb.w + x) as usize * 3;
+                for p in &mut nb.pixels[i..i + 3] {
+                    *p = p.saturating_add(40)
+                }
+            }
+        }
+        let base = fuse(&c, None, None, &mut Stats::default());
+        let (out, phases) = local_fuse(&c, &[&nb], true);
+        assert_eq!(phases[0], 0);
+        assert!(phases[1] > 0);
+        let same = (68..76)
+            .flat_map(|y| (88..96).map(move |x| (x, y)))
+            .filter(|&(x, y)| out.at(x, y, 0) == base.at(x, y, 0))
+            .count();
+        assert_eq!(same, 64);
+        let changed = (32..64)
+            .flat_map(|y| (64..96).map(move |x| (x, y)))
+            .filter(|&(x, y)| out.at(x, y, 0) != base.at(x, y, 0))
+            .count();
+        assert!(changed > 0);
+    }
+    #[cfg(unix)]
+    const CUDA_HELPER: &str = "#!/usr/bin/env python3\nimport sys\nw = int(sys.argv[1])\nh = int(sys.argv[2])\nmode = \"DME_MODE\"\ndata = sys.stdin.buffer\nout = sys.stdout.buffer\npix_len = w * h * 3\nwhile True:\n    head = data.read(1)\n    if not head:\n        break\n    n = head[0]\n    center = data.read(pix_len)\n    for _ in range(n):\n        data.read(pix_len)\n    rows = []\n    for _ in range(h):\n        row = bytearray()\n        for x in range(w):\n            row += center[x * 3:(x + 1) * 3] * 2\n        rows.append(bytes(row))\n    out.write(b\"\".join(r * 2 for r in rows))\n    flags = bytearray(4 * w * h)\n    if mode == \"badflag\":\n        flags[0] = 7\n    elif mode == \"phases\":\n        for y2 in range(h * 2):\n            for x2 in range(w * 2):\n                flags[y2 * (2 * w) + x2] = (x2 % 2) + 2 * (y2 % 2)\n    out.write(flags)\n    if mode == \"extra\":\n        out.write(b\"x\")\n    out.flush()\nif mode == \"fail\":\n    sys.exit(3)\n";
+    #[cfg(unix)]
+    struct HelperFile(std::path::PathBuf);
+    #[cfg(unix)]
+    impl Drop for HelperFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    #[cfg(unix)]
+    fn install_helper(mode: &str) -> HelperFile {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::current_exe().unwrap().with_file_name("dme-cuda");
+        std::fs::write(&path, CUDA_HELPER.replace("DME_MODE", mode)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        HelperFile(path)
+    }
+    #[cfg(unix)]
+    #[test]
+    fn cuda_helper_stdio_protocol() {
+        let _guard = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let helper = install_helper("ok");
+        let mut center = Rgb::new(32, 32);
+        center.pixels.fill(128);
+        let mut g = GpuCubic::new(32, 32).unwrap();
+        let (out, phases) = g.frame(&center, &[&center]).unwrap();
+        assert_eq!((out.w, out.h), (64, 64));
+        assert!(out.pixels.iter().all(|&p| p == 128));
+        assert_eq!(phases, [0u64; 4]);
+        let (again, _) = g.frame(&center, &[]).unwrap();
+        assert_eq!(again.pixels, out.pixels);
+        g.finish().unwrap();
+        let mut g = GpuCubic::new(32, 32).unwrap();
+        assert_eq!(
+            g.frame(&center, &[&center, &center, &center, &center, &center])
+                .err()
+                .expect("frame must fail")
+                .to_string(),
+            "Too many CUDA neighbors"
+        );
+        g.input.take();
+        assert_eq!(
+            g.frame(&center, &[])
+                .err()
+                .expect("frame must fail")
+                .to_string(),
+            "Closed CUDA stdin"
+        );
+        drop(helper);
+        let bad = install_helper("badflag");
+        let mut g = GpuCubic::new(32, 32).unwrap();
+        assert_eq!(
+            g.frame(&center, &[])
+                .err()
+                .expect("frame must fail")
+                .to_string(),
+            "Invalid CUDA phase flag"
+        );
+        drop(bad);
+        let phased = install_helper("phases");
+        let mut g = GpuCubic::new(32, 32).unwrap();
+        assert_eq!(
+            g.frame(&center, &[])
+                .err()
+                .expect("frame must fail")
+                .to_string(),
+            "CUDA first-frame CPU fusion mismatch"
+        );
+        drop(phased);
+        let extra = install_helper("extra");
+        let mut g = GpuCubic::new(32, 32).unwrap();
+        g.frame(&center, &[]).unwrap();
+        assert_eq!(g.finish().unwrap_err().to_string(), "Extra CUDA bytes");
+        drop(extra);
+        let fail = install_helper("fail");
+        let mut g = GpuCubic::new(32, 32).unwrap();
+        g.frame(&center, &[]).unwrap();
+        assert_eq!(g.finish().unwrap_err().to_string(), "CUDA helper failed");
+        drop(fail);
+    }
+    #[cfg(unix)]
+    const MULTI_PROBE: &str = "#!/bin/sh\ncase \"$*\" in\n  *avg_frame_rate*) printf '60/1\\n' ;;\n  *color_space*) printf 'color_space=bt709\\ncolor_range=tv\\ncolor_transfer=bt709\\ncolor_primaries=bt709\\n' ;;\nesac\n";
+    #[cfg(unix)]
+    const MULTI_PROBE_UNKNOWN: &str = "#!/bin/sh\ncase \"$*\" in\n  *avg_frame_rate*) printf '60/1\\n' ;;\n  *color_space*) printf 'color_space=bt709\\ncolor_range=tv\\ncolor_transfer=unknown\\ncolor_primaries=unknown\\n' ;;\nesac\n";
+    #[cfg(unix)]
+    fn multi_ffmpeg(bytes: usize) -> String {
+        format!(
+            "#!/bin/sh\ncase \" $* \" in\n  *\" pipe:0 \"*) cat >/dev/null; exit 0 ;;\n  \
+             *\" pipe:1 \"*) head -c {bytes} /dev/zero | tr '\\000' '\\200' ;;\nesac\n"
+        )
+    }
+    #[cfg(unix)]
+    fn multi_timeline() -> Timeline {
+        Timeline {
+            width: 32,
+            height: 32,
+            pts: vec![0, 16667, 33333],
+            tail: 16667,
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn sdr_tag_selection() {
+        let shim = crate::testutil::Shim::new(&[(
+            "ffprobe",
+            "#!/bin/sh\ncat <<'DME'\ncolor_space=bt709\ncolor_range=tv\n\
+             color_transfer=bt709\ncolor_primaries=bt709\nDME\n",
+        )]);
+        assert_eq!(
+            sdr_tags("in.mkv").unwrap(),
+            Some(("bt709".to_string(), "bt709".to_string()))
+        );
+        drop(shim);
+        let shim = crate::testutil::Shim::new(&[(
+            "ffprobe",
+            "#!/bin/sh\ncat <<'DME'\ncolor_space=bt709\ncolor_range=tv\n\
+             color_transfer=unknown\ncolor_primaries=unknown\nDME\n",
+        )]);
+        assert_eq!(
+            sdr_tags("in.mkv").unwrap(),
+            Some(("unknown".to_string(), "unknown".to_string()))
+        );
+        drop(shim);
+        let shim = crate::testutil::Shim::new(&[(
+            "ffprobe",
+            "#!/bin/sh\ncat <<'DME'\ncolor_transfer=smpte2084\nDME\n",
+        )]);
+        assert_eq!(
+            sdr_tags("in.mkv").unwrap_err().to_string(),
+            "Multiframe does not support HDR; use precision or hdr10"
+        );
+        drop(shim);
+        let _shim = crate::testutil::Shim::new(&[(
+            "ffprobe",
+            "#!/bin/sh\ncat <<'DME'\ncolor_space=bt470bg\nDME\n",
+        )]);
+        assert_eq!(sdr_tags("in.mkv").unwrap(), None);
+        drop(_shim);
+        let _shim = crate::testutil::Shim::new(&[(
+            "ffprobe",
+            "#!/bin/sh\ncat <<'DME'\ncolor_space=bt709\ncolor_range=tv\n\
+             color_transfer=bt470bg\ncolor_primaries=bt709\nDME\n",
+        )]);
+        assert_eq!(sdr_tags("in.mkv").unwrap(), None);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn encode_multi_streams_all_backends() {
+        let _guard = GPU_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let helper = install_helper("ok");
+        let t = multi_timeline();
+        let shim = crate::testutil::Shim::new(&[
+            ("ffprobe", MULTI_PROBE),
+            ("ffmpeg", &multi_ffmpeg(3 * 32 * 32 * 3)),
+        ]);
+        let base = shim.path().join("in.mkv");
+        let out = shim.path().join("out.mkv");
+        encode_multi(
+            base.to_str().unwrap(),
+            out.to_str().unwrap(),
+            &t,
+            "multiframe",
+        )
+        .unwrap();
+        encode_multi(
+            base.to_str().unwrap(),
+            out.to_str().unwrap(),
+            &t,
+            "multiframe-local",
+        )
+        .unwrap();
+        encode_multi(
+            base.to_str().unwrap(),
+            out.to_str().unwrap(),
+            &t,
+            "multiframe-gpu",
+        )
+        .unwrap();
+        drop(helper);
+        drop(shim);
+        let shim = crate::testutil::Shim::new(&[
+            ("ffprobe", MULTI_PROBE_UNKNOWN),
+            ("ffmpeg", &multi_ffmpeg(3 * 32 * 32 * 3)),
+        ]);
+        let base = shim.path().join("in.mkv");
+        let out = shim.path().join("out.mkv");
+        encode_multi(
+            base.to_str().unwrap(),
+            out.to_str().unwrap(),
+            &t,
+            "multiframe",
+        )
+        .unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn encode_multi_detects_stream_failures() {
+        let t = multi_timeline();
+        let shim = crate::testutil::Shim::new(&[
+            ("ffprobe", MULTI_PROBE),
+            (
+                "ffmpeg",
+                "#!/bin/sh\ncase \" $* \" in\n  *\" pipe:0 \"*) cat >/dev/null; exit 0 ;;\n  *) exit 0 ;;\nesac\n",
+            ),
+        ]);
+        let base = shim.path().join("in.mkv");
+        let out = shim.path().join("out.mkv");
+        assert_eq!(
+            encode_multi(
+                base.to_str().unwrap(),
+                out.to_str().unwrap(),
+                &t,
+                "multiframe"
+            )
+            .unwrap_err()
+            .to_string(),
+            "No source frames"
+        );
+        drop(shim);
+        let shim = crate::testutil::Shim::new(&[
+            ("ffprobe", MULTI_PROBE),
+            ("ffmpeg", &multi_ffmpeg(2 * 32 * 32 * 3)),
+        ]);
+        let base = shim.path().join("in.mkv");
+        let out = shim.path().join("out.mkv");
+        assert_eq!(
+            encode_multi(
+                base.to_str().unwrap(),
+                out.to_str().unwrap(),
+                &t,
+                "multiframe"
+            )
+            .unwrap_err()
+            .to_string(),
+            "Multiframe encode failed or frame count differs"
+        );
+    }
 }
 
 pub fn synthetic_benchmark(count: usize) -> (u64, u64, usize, usize, usize, u64) {
@@ -864,13 +1253,12 @@ pub fn synthetic_benchmark(count: usize) -> (u64, u64, usize, usize, usize, u64)
         before += x;
         after += y;
         fused += phases.iter().sum::<u64>();
-        if y < x {
-            improved += 1
-        } else if y == x {
-            equal += 1
-        } else {
-            worse += 1
-        }
+        crate::benchmark::tally(
+            crate::benchmark::classify(x, y),
+            &mut improved,
+            &mut equal,
+            &mut worse,
+        );
     }
     (before, after, improved, equal, worse, fused)
 }

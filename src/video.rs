@@ -213,4 +213,174 @@ mod tests {
         assert!(parse_rate("abc/1\n").is_err());
         assert!(parse_rate("").is_err());
     }
+    #[test]
+    fn timestamp_edges() {
+        assert_eq!(timestamp("1").unwrap(), 1_000_000);
+        assert_eq!(timestamp("0.1234567").unwrap(), 123_456);
+        assert_eq!(timestamp("-0.5").unwrap(), -500_000);
+        assert_eq!(timestamp("1000000000").unwrap(), 1_000_000_000_000_000);
+        assert!(timestamp("1000000001").is_err());
+        assert!(timestamp("abc").is_err());
+        assert!(timestamp("1.2x").is_err());
+    }
+    #[test]
+    fn cfr_and_interpolate_guards() {
+        let two = Timeline {
+            pts: vec![0, 16667],
+            ..Default::default()
+        };
+        assert!(!cfr(&two));
+        let flat = Timeline {
+            pts: vec![0, 0, 0],
+            tail: 1000,
+            ..Default::default()
+        };
+        assert!(!cfr(&flat));
+        let src = Timeline {
+            width: 160,
+            height: 120,
+            pts: vec![0, 41667, 83333, 125000],
+            tail: 41667,
+        };
+        assert!(cfr(&src));
+        assert!(interpolate(&src, 20).is_err());
+        let tiny = Timeline {
+            width: 16,
+            height: 120,
+            pts: vec![0, 41667, 83333, 125000],
+            tail: 41667,
+        };
+        assert!(interpolate(&tiny, 60).is_err());
+        let late = Timeline {
+            width: 160,
+            height: 120,
+            pts: vec![3000, 46667, 88333],
+            tail: 41667,
+        };
+        assert!(interpolate(&late, 60).is_err());
+        assert!(interpolate(&src, 60)
+            .unwrap()
+            .contains("trim=end_frame=10"));
+    }
+    #[test]
+    fn validate_guards() {
+        let a = Timeline {
+            width: 160,
+            height: 120,
+            pts: vec![0, 33333, 66667],
+            tail: 33333,
+        };
+        let b = Timeline {
+            width: 320,
+            height: 240,
+            pts: vec![0, 16667, 33333, 50000, 66667, 83333],
+            tail: 16667,
+        };
+        validate(&a, &b, 2, 60).unwrap();
+        let dims = Timeline {
+            width: 321,
+            height: 240,
+            pts: b.pts.clone(),
+            tail: b.tail,
+        };
+        assert!(validate(&a, &dims, 2, 60).is_err());
+        let mut short = b.pts.clone();
+        short.pop();
+        let short = Timeline {
+            width: 320,
+            height: 240,
+            pts: short,
+            tail: b.tail,
+        };
+        assert!(validate(&a, &short, 2, 60).is_err());
+        let flat = Timeline {
+            width: 320,
+            height: 240,
+            pts: vec![0, 1000, 2000, 3000, 4000, 5000],
+            tail: 16667,
+        };
+        assert!(validate(&a, &flat, 2, 60).is_err());
+    }
+    #[cfg(unix)]
+    fn probe_output(text: &str) -> crate::testutil::Shim {
+        let script = format!("#!/bin/sh\ncat <<'DME'\n{text}DME\n");
+        crate::testutil::Shim::new(&[("ffprobe", &script)])
+    }
+    #[cfg(unix)]
+    #[test]
+    fn inspect_parses_stream_metadata() {
+        let shim = probe_output(
+            "width=64|height=64\n\
+             best_effort_timestamp_time=0.000000|width=64|height=64|pkt_duration_time=N/A\n\
+             best_effort_timestamp_time=0.033333|width=64|height=64|pkt_duration_time=N/A\n",
+        );
+        let t = inspect(shim.path().join("v.mkv").to_str().unwrap()).unwrap();
+        assert_eq!((t.width, t.height), (64, 64));
+        assert_eq!(t.pts, vec![0, 33333]);
+        assert_eq!(t.tail, 33333);
+        drop(shim);
+        let with_duration = probe_output(
+            "best_effort_timestamp_time=0.000000|width=64|height=64|pkt_duration_time=0.040000\n",
+        );
+        let t = inspect(with_duration.path().join("v.mkv").to_str().unwrap()).unwrap();
+        assert_eq!(t.tail, 40000);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn inspect_rejects_inconsistent_streams() {
+        let cases: &[(&str, &str)] = &[
+            (
+                "best_effort_timestamp_time=0.000000|width=0|height=64\n",
+                "Invalid video dimensions",
+            ),
+            (
+                "best_effort_timestamp_time=0.000000|width=64|height=64\n\
+                 best_effort_timestamp_time=0.033333|width=65|height=64\n",
+                "Changing video dimensions unsupported",
+            ),
+            (
+                "best_effort_timestamp_time=0.060000|width=64|height=64\n\
+                 best_effort_timestamp_time=0.030000|width=64|height=64\n",
+                "Non-increasing video timestamps",
+            ),
+            ("width=64|height=64\n", "No decoded video frames"),
+            (
+                "best_effort_timestamp_time=0.000000|width=64|height=64|pkt_duration_time=N/A\n",
+                "Unknown final frame duration",
+            ),
+            (
+                "best_effort_timestamp_time=0.000000|height=64\n",
+                "Missing width",
+            ),
+        ];
+        for (text, message) in cases {
+            let shim = probe_output(text);
+            let error = inspect(shim.path().join("v.mkv").to_str().unwrap()).unwrap_err();
+            assert_eq!(error.to_string(), *message);
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn native_rate_checks_timeline_alignment() {
+        let shim = probe_output("24/1\n");
+        let path = shim.path().join("v.mkv");
+        let path = path.to_str().unwrap();
+        let good = Timeline {
+            width: 64,
+            height: 64,
+            pts: vec![0, 41667, 83333],
+            tail: 41667,
+        };
+        assert_eq!(native_rate(path, &good).unwrap(), "24/1");
+        let bad = Timeline {
+            width: 64,
+            height: 64,
+            pts: vec![0, 45000, 90000],
+            tail: 45000,
+        };
+        assert_eq!(
+            native_rate(path, &bad).unwrap_err().to_string(),
+            "Native rate does not match timeline"
+        );
+    }
 }

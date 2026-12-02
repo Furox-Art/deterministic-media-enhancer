@@ -45,3 +45,88 @@ jobs:
 
       - name: Run synthetic kernel benchmark smoke check
         run: build/skill/dme --synthetic-benchmark 50
+
+  coverage:
+    name: Line coverage gate (instrumented, Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain with coverage tools
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - name: Install FFmpeg and FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Build and run everything with instrumentation
+        shell: bash
+        run: |
+          set -eo pipefail
+          export RUSTFLAGS="-C instrument-coverage"
+          export LLVM_PROFILE_FILE="$PWD/profdir/%p-%m.profraw"
+          mkdir -p profdir
+          cargo build --release
+          python3 scripts/test.py target/release/dme
+          target/release/dme --synthetic-benchmark 50
+          cargo test 2>&1 | tee cargo-test.log
+          if grep -Eq '[1-9][0-9]* ignored' cargo-test.log; then
+            echo "::error::no test may be ignored"
+            exit 1
+          fi
+
+      - name: Merge profiles and export lcov
+        shell: bash
+        run: |
+          set -eo pipefail
+          SYSRC=$(rustc --print sysroot)
+          LLVM_PROFDATA="$SYSRC/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata"
+          LLVM_COV="$SYSRC/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-cov"
+          OBJS=(--object target/release/dme)
+          for b in target/debug/build/deterministic-media-enhancer/*/out/dme-* target/debug/build/deterministic-media-enhancer/*/out/cli-*; do
+            case "$b" in *.d) continue;; esac
+            if [ -x "$b" ] && [ -f "$b" ]; then OBJS+=(--object "$b"); fi
+          done
+          if [ -x target/debug/dme ]; then OBJS+=(--object target/debug/dme); fi
+          "$LLVM_PROFDATA" merge -sparse profdir/*.profraw -o coverage.profdata
+          "$LLVM_COV" export --format=lcov "${OBJS[@]}" --instr-profile=coverage.profdata > coverage.lcov
+
+      - name: Enforce 100% line coverage
+        shell: bash
+        run: |
+          set -eo pipefail
+          python3 - <<'PY'
+          import glob
+          import os
+          import sys
+
+          expected = sorted(
+              os.path.join('src', os.path.basename(p)) for p in glob.glob('src/*.rs')
+          ) + ['tests/cli.rs']
+          seen = []
+          missed = []
+          current = None
+          for line in open('coverage.lcov'):
+              if line.startswith('SF:'):
+                  current = line[3:].strip()
+                  seen.append(os.path.relpath(current, os.getcwd()).replace(os.sep, '/'))
+              elif line.startswith('DA:') and current:
+                  number, count = line[3:].split(',')[:2]
+                  if int(count) == 0:
+                      missed.append(f'{current}:{number}')
+          missing_files = [f for f in expected if f not in seen]
+          print(f'instrumented files: {len(seen)}; expected: {len(expected)}')
+          for f in missing_files:
+              print(f'MISSING: {f}')
+          for m in missed:
+              print(f'UNCOVERED LINE: {m}')
+          if missed or missing_files:
+              sys.exit(1)
+          print('Line coverage gate passed: every instrumented line executed at least once.')
+          PY

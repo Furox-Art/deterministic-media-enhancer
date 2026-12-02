@@ -271,6 +271,74 @@ fn step_edge_regression() {
     println!("PASS flat/ramp/noise abstention; determinism, max correction 16");
 }
 
+#[test]
+fn blind_api_paths() {
+    assert!(blind(&[], 10, 10).is_err());
+    let flat = vec![128u8; 64 * 64];
+    assert_eq!(blind(&flat, 64, 64).unwrap(), (flat.clone(), 0));
+    let (w, h) = (128usize, 128usize);
+    let sharp: Vec<u8> = (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            if ((x / 16) + (y / 16)) % 2 == 0 {
+                48
+            } else {
+                208
+            }
+        })
+        .collect();
+    assert_eq!(blind(&sharp, w, h).unwrap(), (sharp.clone(), 0));
+    assert_eq!(blind(&synth(&sharp, w, h, 2, 0), w, h).unwrap().1, 2);
+    assert_eq!(blind(&synth(&sharp, w, h, 0, 2), w, h).unwrap().1, 5);
+    assert_eq!(blind(&synth(&sharp, w, h, 4, 4), w, h).unwrap().1, 7);
+    // Direct axis probes below the supported public size still abstain cleanly.
+    assert_eq!(est_axis(&[], 12, 32, true), None);
+    assert_eq!(est_axis(&[], 32, 7, true), None);
+    assert_eq!(est_axis(&[], 32, 12, false), None);
+}
+#[test]
+fn est_axis_rejects_non_monotone_weak_and_ambiguous_profiles() {
+    let rows = |profile: &[u8], m: usize| -> Vec<u8> {
+        let mut img = Vec::with_capacity(profile.len() * m);
+        for _ in 0..m {
+            img.extend_from_slice(profile);
+        }
+        img
+    };
+    // A monotonicity break inside an otherwise accepted profile continues early.
+    let dip: Vec<u8> = [40u8, 40, 40, 40, 90, 60, 120, 160, 160, 160, 160, 160, 160, 160, 160, 160]
+        .to_vec();
+    assert_eq!(est_axis(&rows(&dip, 8), 16, 8, true), None);
+    // A profile with no plausible step model (best score above the cap) is skipped.
+    let weak: Vec<u8> =
+        [40u8, 40, 40, 40, 40, 40, 100, 120, 160, 160, 160, 160, 160, 160, 160, 160].to_vec();
+    assert_eq!(est_axis(&rows(&weak, 8), 16, 8, true), None);
+    // A consistent but noisy step model (best score above 40 per patch)
+    // trips the quality cap after ranking.
+    let mut profile = vec![40u8, 40, 40, 43, 43, 44, 164, 164, 164, 164, 163, 161, 160];
+    profile.extend(std::iter::repeat(160).take(27));
+    assert_eq!(est_axis(&rows(&profile, 40), 40, 40, true), None);
+}
+
+#[test]
+fn est_axis_rejects_a_winning_patch_family_above_the_average_quality_cap() {
+    // One consistent 2-tap step wins every patch, but it sits just off the
+    // kernel-4 model: 51 points of average error per patch is under the
+    // per-patch cap yet over the 40-point average enforced after ranking.
+    let mut row = vec![40u8; 64];
+    row[30] = 65;
+    row[31] = 115;
+    row[32] = 149;
+    row[33] = 147;
+    row[34] = 144;
+    row[35..].fill(140);
+    let mut img = Vec::with_capacity(64 * 64);
+    for _ in 0..64 {
+        img.extend_from_slice(&row);
+    }
+    assert_eq!(est_axis(&img, 64, 64, true), None);
+}
+
 pub fn blind(a: &[u8], w: usize, h: usize) -> crate::media::Result<(Vec<u8>, i64)> {
     if w < 32 || h < 32 || w.checked_mul(h) != Some(a.len()) || a.len() > 2073600 {
         return crate::media::err("Blind restoration size unsupported");

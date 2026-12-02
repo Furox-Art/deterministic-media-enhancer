@@ -146,4 +146,41 @@ mod tests {
         assert_eq!(r, restore(&b, w, h, true).unwrap());
         assert!(r.0.iter().zip(&b).all(|(&x, &y)| x.abs_diff(y) <= 24));
     }
+    #[test]
+    fn box_kernel_and_guards() {
+        assert!(restore(&[], 10, 10, true).is_err());
+        assert!(restore(&vec![0u8; 42], 6, 7, false).is_err());
+        let w = 64;
+        let h = 64;
+        let edge: Vec<u8> = (0..w * h).map(|i| if i % w < 32 { 60 } else { 180 }).collect();
+        let a = restore(&edge, w, h, false).unwrap();
+        assert_eq!(a, restore(&edge, w, h, false).unwrap());
+        assert!(a.0.iter().zip(&edge).all(|(&x, &y)| x.abs_diff(y) <= 24));
+    }
+    #[test]
+    fn full_pass_rejects_after_sample_acceptance() {
+        let (w, h) = (256, 256);
+        let mut a = vec![0u8; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                let inside = (64..192).contains(&x) && (64..192).contains(&y);
+                a[y * w + x] = if inside {
+                    if x < 128 {
+                        80
+                    } else {
+                        160
+                    }
+                } else if (x + y) % 2 == 0 {
+                    16
+                } else {
+                    240
+                };
+            }
+        }
+        let central: Vec<u8> = (64..192)
+            .flat_map(|y| a[y * w + 64..y * w + 192].to_vec())
+            .collect();
+        assert_ne!(restore(&central, 128, 128, true).unwrap().0, central);
+        assert_eq!(restore(&a, w, h, true).unwrap().0, a);
+    }
 }

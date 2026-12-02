@@ -215,3 +215,136 @@ pub fn encode_precision(path: &str, out: &str, image: bool, scale: usize) -> Res
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn tags(pix: &str) -> Tags {
+        let mut t = Tags::new();
+        t.insert("pix_fmt".into(), pix.into());
+        t
+    }
+    #[test]
+    fn image_pixel_formats() {
+        assert_eq!(format(&tags("rgba64le"), true).unwrap(), "rgba64be");
+        assert_eq!(format(&tags("rgb48be"), true).unwrap(), "rgb48be");
+        assert_eq!(format(&tags("gray16le"), true).unwrap(), "gray16be");
+        assert_eq!(format(&tags("ya16be"), true).unwrap(), "ya16be");
+        assert!(format(&tags("yuv420p10le"), true).is_err());
+    }
+    #[test]
+    fn video_pixel_formats() {
+        assert_eq!(format(&tags("gray10le"), false).unwrap(), "gray10le");
+        assert_eq!(format(&tags("yuv422p12le"), false).unwrap(), "yuv422p12le");
+        assert_eq!(format(&tags("yuv444p16le"), false).unwrap(), "yuv444p16le");
+        assert_eq!(format(&tags("gbrap16le"), false).unwrap(), "gbrap16le");
+        assert!(format(&tags("yuv420p"), false).is_err());
+        assert!(format(&tags("rgb48be"), false).is_err());
+    }
+    #[cfg(unix)]
+    fn metadata_output(text: &str) -> Result<Tags> {
+        let script = format!("#!/bin/sh\ncat <<'DME'\n{text}DME\n");
+        let shim = crate::testutil::Shim::new(&[("ffprobe", &script)]);
+        metadata(shim.path().join("in.mkv").to_str().unwrap())
+    }
+    #[cfg(unix)]
+    #[test]
+    fn metadata_parsing_and_rejections() {
+        let good = "pix_fmt=yuv444p16le\ncolor_range=tv\ncolor_space=bt709\n\
+                    color_transfer=bt709\ncolor_primaries=bt709\nchroma_location=left\n\
+                    not_a_field\n";
+        let tags = metadata_output(good).unwrap();
+        assert_eq!(tags.len(), 6);
+        assert_eq!(tags["pix_fmt"], "yuv444p16le");
+        assert_eq!(tags["chroma_location"], "left");
+        let mixed = metadata_output("pix_fmt=yuv444p16le\nother_field=zzz\n").unwrap();
+        assert_eq!(mixed.len(), 1);
+        assert_eq!(
+            metadata_output("pix_fmt=yuv444p16le\nside_data_type=Mastering display metadata\n")
+                .unwrap_err()
+                .to_string(),
+            "Precision mode does not support stream side-data metadata"
+        );
+        assert_eq!(
+            metadata_output("pix_fmt=yuv444p16le\npix_fmt=yuv420p10le\n")
+                .unwrap_err()
+                .to_string(),
+            "Ambiguous color metadata"
+        );
+        assert_eq!(
+            metadata_output("color_range=tv\n").unwrap_err().to_string(),
+            "Missing source pixel format"
+        );
+    }
+    #[cfg(unix)]
+    fn encode_shims(input: &str, output: &str, ffmpeg: &str) -> crate::testutil::Shim {
+        let probe = format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *frame=side_data_list*) exit 0 ;;\n  \
+             *out.mkv*) cat <<'DME'\n{output}DME\n  ;;\n  *) cat <<'DME'\n{input}DME\n  ;;\nesac\n"
+        );
+        crate::testutil::Shim::new(&[("ffprobe", &probe), ("ffmpeg", ffmpeg)])
+    }
+    #[cfg(unix)]
+    #[test]
+    fn precision_encode_validates_tags_and_digest() {
+        const TAGS: &str = "pix_fmt=yuv444p10le\ncolor_range=tv\ncolor_space=bt709\n\
+                            color_transfer=bt709\ncolor_primaries=bt709\n";
+        const OK: &str = "#!/bin/sh\nexit 0\n";
+        const HASH: &str = "#!/bin/sh\ncase \"$*\" in\n  *\"-f hash\"*)\n    \
+                            case \"$*\" in\n      *out.mkv*) printf 'bbbb' ;;\n      *) printf 'aaaa' ;;\n    \
+                            esac ;;\nesac\n";
+        let shim = encode_shims(TAGS, TAGS, OK);
+        encode_precision("in.mkv", "out.mkv", false, 1).unwrap();
+        drop(shim);
+        let shim = encode_shims(TAGS, TAGS, OK);
+        encode_precision("in.mkv", "out.mkv", false, 4).unwrap();
+        drop(shim);
+        let bad = "pix_fmt=yuv444p10le\ncolor_space=bt709!\n";
+        let shim = encode_shims(bad, bad, OK);
+        assert_eq!(
+            encode_precision("in.mkv", "out.mkv", false, 1)
+                .unwrap_err()
+                .to_string(),
+            "Invalid color metadata"
+        );
+        drop(shim);
+        let changed_pix = "pix_fmt=yuv422p10le\n";
+        let shim = encode_shims(TAGS, changed_pix, OK);
+        assert_eq!(
+            encode_precision("in.mkv", "out.mkv", false, 1)
+                .unwrap_err()
+                .to_string(),
+            "Precision pixel format changed"
+        );
+        drop(shim);
+        let changed_color = TAGS.replace("color_range=tv", "color_range=pc");
+        let shim = encode_shims(TAGS, &changed_color, OK);
+        assert_eq!(
+            encode_precision("in.mkv", "out.mkv", false, 1)
+                .unwrap_err()
+                .to_string(),
+            "Precision color metadata changed"
+        );
+        drop(shim);
+        let side_probe = format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *\"frame=side_data_list\"*) \
+             printf 'side_data_type=Mastering display metadata\\n' ;;\n  \
+             *) cat <<'DME'\n{TAGS}DME\n  ;;\nesac\n"
+        );
+        let shim = crate::testutil::Shim::new(&[("ffprobe", &side_probe), ("ffmpeg", OK)]);
+        assert_eq!(
+            encode_precision("in.mkv", "out.mkv", false, 1)
+                .unwrap_err()
+                .to_string(),
+            "Precision mode rejects frame side data (including mastering/HDR dynamic metadata)"
+        );
+        drop(shim);
+        let _shim = encode_shims(TAGS, TAGS, HASH);
+        assert_eq!(
+            encode_precision("in.mkv", "out.mkv", false, 1)
+                .unwrap_err()
+                .to_string(),
+            "Precision decoded sample mismatch"
+        );
+    }
+}

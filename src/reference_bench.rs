@@ -70,3 +70,36 @@ pub fn run(path: &str, size: usize, count: usize, motion: bool) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    fn fixture(size: usize, count: usize) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "dme-ref-{}-{}-{}.bin",
+            std::process::id(),
+            size,
+            count
+        ));
+        let data: Vec<u8> = (0..size * size * count)
+            .map(|i| (40 + (i * 7) % 120) as u8)
+            .collect();
+        std::fs::write(&path, data).unwrap();
+        path
+    }
+    #[test]
+    fn guards_and_sweeps() {
+        assert!(run("unused.bin", 31, 1, false).is_err());
+        assert!(run("unused.bin", 32, 0, false).is_err());
+        assert!(run("dme-missing-input.bin", 32, 1, false).is_err());
+        let good = fixture(32, 4);
+        let wrong = std::env::temp_dir().join(format!("dme-ref-wrong-{}.bin", std::process::id()));
+        std::fs::write(&wrong, vec![0u8; 100]).unwrap();
+        assert!(run(wrong.to_str().unwrap(), 32, 1, false).is_err());
+        run(good.to_str().unwrap(), 32, 4, false).unwrap();
+        run(good.to_str().unwrap(), 32, 4, true).unwrap();
+        let _ = std::fs::remove_file(good);
+        let _ = std::fs::remove_file(wrong);
+    }
+}

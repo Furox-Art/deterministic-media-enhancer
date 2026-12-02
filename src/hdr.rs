@@ -276,4 +276,118 @@ mod tests {
         assert!(stream_fields(&format!("{base}side_data_type=Spherical mapping\n")).is_err());
         assert!(stream_fields(&format!("{base}pix_fmt=yuv444p10le\n")).is_err());
     }
+    const MASTER: &str = "green_x=17/25\ngreen_y=8/25\nblue_x=8/25\nblue_y=17/25\nred_x=17/25\nred_y=8/25\nwhite_point_x=3127/10000\nwhite_point_y=3290/10000\nmax_luminance=1000/1\nmin_luminance=1/10000\n";
+    const LIGHT: &str = "max_content=1000\nmax_average=400\n";
+    fn frame(master: &str, light: &str) -> String {
+        format!(
+            "[FRAME]\n[SIDE_DATA]\nside_data_type=Mastering display metadata\n{master}[/SIDE_DATA]\n[SIDE_DATA]\nside_data_type=Content light level metadata\n{light}[/SIDE_DATA]\n[/FRAME]\n"
+        )
+    }
+    #[test]
+    fn frame_parsing() {
+        let (h, n) = parse_frames(&frame(MASTER, LIGHT)).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(h.coords[0], 34000);
+        assert_eq!(h.light, [1000, 400]);
+        assert_eq!(parse_frames(&frame(MASTER, LIGHT).repeat(2)).unwrap().1, 2);
+        let with_sei = frame(MASTER, LIGHT).replace(
+            "[/FRAME]\n",
+            "[SIDE_DATA]\nside_data_type=H.26[45] User Data Unregistered SEI message\n[/SIDE_DATA]\n[/FRAME]\n",
+        );
+        assert_eq!(parse_frames(&with_sei).unwrap().1, 1);
+        let blank = frame(MASTER, LIGHT).replace("[FRAME]\n", "[FRAME]\n\n");
+        assert_eq!(parse_frames(&blank).unwrap().1, 1);
+        let changed = format!(
+            "{}{}",
+            frame(MASTER, LIGHT),
+            frame(MASTER, "max_content=900\nmax_average=400\n")
+        );
+        assert!(parse_frames(&changed).is_err());
+        assert!(parse_frames("").is_err());
+        assert!(parse_frames("[FRAME]\n").is_err());
+        assert!(parse_frames("[FRAME]\n[SIDE_DATA]\n").is_err());
+        let stray = frame(MASTER, LIGHT).replace("[/FRAME]\n", "[/FRAME]\nstray\n");
+        assert!(parse_frames(&stray).is_err());
+    }
+    #[test]
+    fn metadata_rejections() {
+        assert!(parse_frames(&frame("green_x=17/25\n", LIGHT)).is_err());
+        assert!(parse_frames(&frame(&format!("{MASTER}extra=1\n"), LIGHT)).is_err());
+        assert!(parse_frames(&frame(MASTER, "max_content=400\nmax_average=500\n")).is_err());
+        let spherical =
+            frame(MASTER, LIGHT).replace("Content light level metadata", "Spherical mapping");
+        assert!(parse_frames(&spherical).is_err());
+        let dup =
+            frame(MASTER, LIGHT).replace("max_average=400\n", "max_average=400\nmax_average=401\n");
+        assert!(parse_frames(&dup).is_err());
+        let malformed = frame(MASTER, LIGHT).replace("max_average=400\n", "max_average 400\n");
+        assert!(parse_frames(&malformed).is_err());
+        let double_master = frame(MASTER, LIGHT).replace(
+            "[/SIDE_DATA]\n[SIDE_DATA]\nside_data_type=Content light level metadata",
+            &format!("[/SIDE_DATA]\n[SIDE_DATA]\nside_data_type=Mastering display metadata\n{MASTER}[/SIDE_DATA]\n[SIDE_DATA]\nside_data_type=Content light level metadata"),
+        );
+        assert!(parse_frames(&double_master).is_err());
+    }
+    #[test]
+    fn rational_edge_cases() {
+        assert!(scaled("18446744073709551615/1", 50000, 50000).is_err());
+        assert!(scaled("60000/1", 50000, 50000).is_err());
+        assert!(scaled("abc/1", 50000, 50000).is_err());
+        assert!(value(&Fields::new(), "missing").is_err());
+    }
+    #[cfg(unix)]
+    fn encode_shims(input: &str, output: &str, ffmpeg: &str) -> crate::testutil::Shim {
+        let frames = frame(MASTER, LIGHT);
+        let probe = format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *frame=side_data_list*) cat <<'DME'\n{frames}DME\n  ;;\n  \
+             *out.mkv*) cat <<'DME'\n{output}DME\n  ;;\n  *) cat <<'DME'\n{input}DME\n  ;;\nesac\n"
+        );
+        crate::testutil::Shim::new(&[("ffprobe", &probe), ("ffmpeg", ffmpeg)])
+    }
+    #[cfg(unix)]
+    #[test]
+    fn encode_verifies_static_metadata() {
+        const STREAM: &str = "pix_fmt=yuv420p10le\ncolor_range=tv\ncolor_space=bt2020nc\n\
+                              color_transfer=smpte2084\ncolor_primaries=bt2020\nchroma_location=left\n";
+        const OK: &str = "#!/bin/sh\nexit 0\n";
+        let shim = encode_shims(STREAM, STREAM, OK);
+        encode("in.mkv", "out.mkv", 1).unwrap();
+        drop(shim);
+        let shim = encode_shims(STREAM, STREAM, OK);
+        encode("in.mkv", "out.mkv", 2).unwrap();
+        drop(shim);
+        let eight = STREAM.replace("yuv420p10le", "yuv420p");
+        let shim = encode_shims(&eight, &eight, OK);
+        assert_eq!(
+            encode("in.mkv", "out.mkv", 1).unwrap_err().to_string(),
+            "HDR10 requires planar 10-bit YUV"
+        );
+        drop(shim);
+        let odd_chroma = STREAM.replace("chroma_location=left", "chroma_location=unspecified");
+        let shim = encode_shims(&odd_chroma, &odd_chroma, OK);
+        encode("in.mkv", "out.mkv", 1).unwrap();
+        drop(shim);
+        let no_chroma = STREAM.replace("chroma_location=left\n", "");
+        let shim = encode_shims(&no_chroma, &no_chroma, OK);
+        encode("in.mkv", "out.mkv", 1).unwrap();
+        drop(shim);
+        let shim = encode_shims(STREAM, STREAM, OK);
+        encode("in.mkv", "out.mkv", 2).unwrap();
+        drop(shim);
+        let changed = STREAM.replace("chroma_location=left", "chroma_location=center");
+        let shim = encode_shims(STREAM, &changed, OK);
+        assert_eq!(
+            encode("in.mkv", "out.mkv", 1).unwrap_err().to_string(),
+            "HDR10 output metadata mismatch"
+        );
+        drop(shim);
+        const HASH: &str = "#!/bin/sh\ncase \"$*\" in\n  *\"-f hash\"*)\n    \
+                            case \"$*\" in\n      *out.mkv*) printf 'bbbb' ;;\n      *) printf 'aaaa' ;;\n    \
+                            esac ;;\nesac\n";
+        let _shim = encode_shims(STREAM, STREAM, HASH);
+        assert_eq!(
+            encode("in.mkv", "out.mkv", 1).unwrap_err().to_string(),
+            "HDR10 decoded sample mismatch"
+        );
+    }
 }

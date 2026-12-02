@@ -68,26 +68,18 @@ fn estimate(a: &[u8], w: usize, h: usize) -> Option<usize> {
             let (nx, ny) = NORMALS[ni];
             let sign = (nx * gx + ny * gy).signum();
             let mut patch = [0i32; 169];
-            let mut hist = [0usize; 256];
             for j in -R..=R {
                 for i in -R..=R {
                     let v = a[(y as i32 + j) as usize * w + (x as i32 + i) as usize] as i32;
                     patch[((j + R) * 13 + i + R) as usize] = v;
-                    hist[v as usize] += 1;
                 }
             }
-            let percentile = |n| {
-                let mut c = 0;
-                for (i, &v) in hist.iter().enumerate() {
-                    c += v;
-                    if c >= n {
-                        return i as i32;
-                    }
-                }
-                255
-            };
-            let lo = percentile(17);
-            let hi = percentile(153);
+            // 17th and 153rd order statistics: identical to the cumulative
+            // histogram ranks over the 169-value patch.
+            let mut sorted = patch;
+            sorted.sort_unstable();
+            let lo = sorted[16];
+            let hi = sorted[152];
             let contrast = hi - lo;
             if contrast < 40 || lo < 6 || hi > 249 {
                 continue;
@@ -237,5 +229,21 @@ mod tests {
             assert!(sse(&c) < sse(&b));
             assert_eq!(c, restore(&b, w, h).unwrap().0);
         }
+    }
+    #[test]
+    fn guards_and_low_contrast() {
+        assert_eq!(estimate(&[], 31, 31), None);
+        assert_eq!(estimate(&vec![128u8; 32 * 32], 32, 33), None);
+        let mut low = vec![100u8; 64 * 64];
+        for y in 0..64 {
+            for x in 0..64 {
+                if (x / 10) % 2 == 1 {
+                    low[y * 64 + x] = 120;
+                }
+            }
+        }
+        assert_eq!(estimate(&low, 64, 64), None);
+        assert!(restore(&vec![0u8; 100], 10, 10).is_err());
+        assert!(restore(&[], 0, 0).is_err());
     }
 }

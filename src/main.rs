@@ -9,6 +9,8 @@ mod media;
 mod multiframe;
 mod precision;
 mod reference_bench;
+#[cfg(all(test, unix))]
+mod testutil;
 mod video;
 use media::*;
 use std::{
@@ -179,8 +181,7 @@ fn main_job() -> Result<()> {
                 "regional" => REGIONAL,
                 "deblur" => DEBLUR,
                 "wavelet" => WAVELET,
-                "patch" => PATCH,
-                _ => unreachable!(),
+                _ => PATCH,
             };
             format!("{f},{baseline}")
         }
@@ -262,5 +263,44 @@ fn main() {
     if let Err(e) = main_job() {
         eprintln!("Error: {e}");
         std::process::exit(2)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scale_values() {
+        for s in ["1", "2", "4", "8"] {
+            assert_eq!(scale(s).unwrap(), s.parse().unwrap());
+        }
+        assert!(scale("3").is_err());
+        assert!(scale("x").is_err());
+    }
+    #[test]
+    fn absolute_resolves_relative() {
+        let rel = absolute("dme-rel-test.png").unwrap();
+        assert!(Path::new(&rel).is_absolute());
+        assert!(rel.ends_with("dme-rel-test.png"));
+        let abs = env::temp_dir().join("dme-abs.png");
+        let abs = abs.to_str().unwrap();
+        assert_eq!(absolute(abs).unwrap(), abs);
+    }
+    #[test]
+    fn source_validation() {
+        let root = env::temp_dir().join(format!("dme-src-{}-{}", std::process::id(), line!()));
+        fs::create_dir_all(&root).unwrap();
+        let png = root.join("in.png");
+        fs::write(&png, b"x").unwrap();
+        assert!(source(png.to_str().unwrap()).unwrap());
+        let mp4 = root.join("in.mp4");
+        fs::write(&mp4, b"x").unwrap();
+        assert!(!source(mp4.to_str().unwrap()).unwrap());
+        let bad = root.join("in.xyz");
+        fs::write(&bad, b"x").unwrap();
+        assert!(source(bad.to_str().unwrap()).is_err());
+        assert!(source(root.join("missing.png").to_str().unwrap()).is_err());
+        assert!(source(root.to_str().unwrap()).is_err());
+        fs::remove_dir_all(&root).unwrap();
     }
 }
