@@ -24,4 +24,13 @@ test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,a
 if "$dme" "$tmp/input.png" "$tmp/bad.png" 1 temporal; then exit 1; fi
 if "$dme" "$tmp/input.png" "$tmp/bad.png" 1 resize 60; then exit 1; fi
 test ! -e "$tmp/bad.png"
-echo "Temporal, stabilization, FPS conversion, audio presence and deterministic video tests passed."
+ffmpeg -v error -y -display_rotation 90 -i "$tmp/input.mkv" -c copy "$tmp/rot.mkv"
+test "$(ffprobe -v error -select_streams v:0 -show_entries stream_side_data=rotation -of csv=p=0 "$tmp/rot.mkv" | tr -d '\r')" = 90
+"$dme" "$tmp/rot.mkv" "$tmp/rot_a.mkv" 1 clean
+"$dme" "$tmp/rot.mkv" "$tmp/rot_b.mkv" 1 clean
+cmp "$tmp/rot_a.mkv" "$tmp/rot_b.mkv"
+test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$tmp/rot_a.mkv" | cut -d, -f1-2)" = "128,96"
+test "$(ffprobe -v error -select_streams v:0 -show_entries stream_side_data=rotation -of csv=p=0 "$tmp/rot_a.mkv" | tr -d '\r')" = 90
+"$dme" "$tmp/rot.mkv" "$tmp/rot_bm3d.mkv" 1 bm3d
+test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$tmp/rot_bm3d.mkv" | cut -d, -f1-2)" = "128,96"
+echo "Temporal, stabilization, FPS conversion, audio presence, rotation and deterministic video tests passed."

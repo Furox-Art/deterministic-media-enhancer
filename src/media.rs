@@ -1,7 +1,6 @@
 use std::{
     fs,
     io::{self, Read},
-    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
@@ -234,6 +233,15 @@ pub fn full(path: &str) -> Result<Frame> {
     }
     Ok(f.remove(0))
 }
+#[cfg(unix)]
+fn private_dir(p: &Path) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().mode(0o700).create(p)
+}
+#[cfg(not(unix))]
+fn private_dir(p: &Path) -> io::Result<()> {
+    fs::DirBuilder::new().create(p)
+}
 static SEQ: AtomicU64 = AtomicU64::new(0);
 pub struct Stage(pub PathBuf);
 impl Stage {
@@ -242,7 +250,7 @@ impl Stage {
         for _ in 0..1024 {
             let seq = SEQ.fetch_add(1, Ordering::Relaxed);
             let p = parent.join(format!(".dme-stage-{}-{seq}", std::process::id()));
-            match fs::DirBuilder::new().mode(0o700).create(&p) {
+            match private_dir(&p) {
                 Ok(()) => return Ok(Self(p)),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e.into()),
@@ -338,6 +346,9 @@ pub fn encoding(c: &mut Command, out: &str, image: bool) {
 pub fn encode(path: &str, out: &str, chain: &str, image: bool) -> Result<()> {
     let mut c = ff();
     c.arg("-n");
+    if !image {
+        c.arg("-noautorotate");
+    }
     input(&mut c, path)?;
     c.args(["-map", "0:v:0"]);
     if !image {
