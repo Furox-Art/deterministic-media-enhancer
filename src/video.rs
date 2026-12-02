@@ -147,20 +147,31 @@ pub fn native_rate(path: &str, t: &Timeline) -> Result<String> {
         path,
     ]);
     let raw = String::from_utf8(capture(&mut c, 4096)?)?;
-    let rate = raw.trim();
-    let (n, d) = rate.split_once('/').ok_or("Invalid native rate")?;
-    let n: i64 = n.parse()?;
-    let d: i64 = d.parse()?;
-    if n <= 0 || d <= 0 || n > 1_000_000 || d > 1_000_000 || n > 120 * d {
-        return err("Unsupported native rate");
-    }
+    let (n, d) = parse_rate(&raw)?;
     for (i, p) in t.pts.iter().enumerate() {
         let expect = (i as i128 * 1_000_000 * d as i128 / n as i128) as i64;
         if (p - t.pts[0] - expect).abs() > 2000 {
             return err("Native rate does not match timeline");
         }
     }
-    Ok(rate.into())
+    Ok(format!("{n}/{d}"))
+}
+fn parse_rate(raw: &str) -> Result<(i64, i64)> {
+    let rate = raw
+        .lines()
+        .next()
+        .ok_or("Invalid native rate")?
+        .split(',')
+        .next()
+        .unwrap_or("")
+        .trim();
+    let (n, d) = rate.split_once('/').ok_or("Invalid native rate")?;
+    let n: i64 = n.parse()?;
+    let d: i64 = d.parse()?;
+    if n <= 0 || d <= 0 || n > 1_000_000 || d > 1_000_000 || n > 120 * d {
+        return err("Unsupported native rate");
+    }
+    Ok((n, d))
 }
 #[cfg(test)]
 mod tests {
@@ -191,5 +202,15 @@ mod tests {
         assert!(!cfr(&a));
         assert!(interpolate(&a, 60).is_err());
         assert_eq!(timestamp("-0.125000").unwrap(), -125000);
+    }
+    #[test]
+    fn native_rate_parse() {
+        assert_eq!(parse_rate("24/1\n").unwrap(), (24, 1));
+        assert_eq!(parse_rate("24/1,\r\n").unwrap(), (24, 1));
+        assert_eq!(parse_rate("30000/1001\r\n").unwrap(), (30000, 1001));
+        assert!(parse_rate("0/0\n").is_err());
+        assert!(parse_rate("121/1\n").is_err());
+        assert!(parse_rate("abc/1\n").is_err());
+        assert!(parse_rate("").is_err());
     }
 }
