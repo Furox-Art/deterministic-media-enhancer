@@ -122,16 +122,45 @@ fn parse_frames(data: &str) -> Result<(StaticHdr, usize)> {
     }
     Ok((first.ok_or("No HDR frames")?, count))
 }
+const STATIC_HDR_TYPES: &[&str] = &["Mastering display metadata", "Content light level metadata"];
+const STATIC_HDR_FIELDS: &[&str] = &[
+    "red_x",
+    "red_y",
+    "green_x",
+    "green_y",
+    "blue_x",
+    "blue_y",
+    "white_point_x",
+    "white_point_y",
+    "min_luminance",
+    "max_luminance",
+    "max_content",
+    "max_average",
+];
+// Static HDR metadata is also written at track level by newer Matroska muxers;
+// its values are verified per frame, so only the stream color fields are kept.
+fn stream_fields(raw: &str) -> Result<Fields> {
+    let mut tags = Fields::new();
+    let mut static_hdr = false;
+    for line in raw.lines() {
+        let (k, v) = line.split_once('=').ok_or("Malformed color field")?;
+        if k == "side_data_type" {
+            if !STATIC_HDR_TYPES.contains(&v) {
+                return err("Unsupported stream side data");
+            }
+            static_hdr = true;
+        } else if static_hdr && STATIC_HDR_FIELDS.contains(&k) {
+            continue;
+        } else if tags.insert(k.into(), v.into()).is_some() {
+            return err("Duplicate color field");
+        }
+    }
+    Ok(tags)
+}
 fn read(path: &str) -> Result<(Fields, StaticHdr, usize)> {
     let mut p = probe(path)?;
     p.args(["-select_streams","v:0","-show_entries","stream=pix_fmt,color_range,color_space,color_transfer,color_primaries,chroma_location:stream_side_data=side_data_type","-of","default=noprint_wrappers=1",path]);
-    let mut tags = Fields::new();
-    for l in String::from_utf8(capture(&mut p, 1024 * 1024)?)?.lines() {
-        let (k, v) = l.split_once('=').ok_or("Malformed color field")?;
-        if k == "side_data_type" || tags.insert(k.into(), v.into()).is_some() {
-            return err("Unsupported stream side data or duplicate color field");
-        }
-    }
+    let tags = stream_fields(&String::from_utf8(capture(&mut p, 1024 * 1024)?)?)?;
     for (k, v) in [
         ("color_range", "tv"),
         ("color_space", "bt2020nc"),
@@ -238,5 +267,13 @@ mod tests {
         assert!(scaled("1/3", 50000, 50000).is_err());
         assert!(scaled("1/0", 50000, 50000).is_err());
         assert!(parse_frames("[FRAME]\n[/FRAME]").is_err());
+    }
+    #[test]
+    fn stream_side_data() {
+        let base = "pix_fmt=yuv420p10le\ncolor_range=tv\ncolor_space=bt2020nc\ncolor_transfer=smpte2084\ncolor_primaries=bt2020\nchroma_location=left\n";
+        let track = format!("{base}side_data_type=Content light level metadata\nmax_content=1000\nmax_average=400\nside_data_type=Mastering display metadata\nred_x=17/25\nred_y=8/25\nmin_luminance=1/10000\nmax_luminance=1000/1\n");
+        assert_eq!(stream_fields(base).unwrap(), stream_fields(&track).unwrap());
+        assert!(stream_fields(&format!("{base}side_data_type=Spherical mapping\n")).is_err());
+        assert!(stream_fields(&format!("{base}pix_fmt=yuv444p10le\n")).is_err());
     }
 }
