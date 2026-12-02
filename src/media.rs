@@ -346,6 +346,9 @@ pub fn encoding(c: &mut Command, out: &str, image: bool) {
 pub fn encode(path: &str, out: &str, chain: &str, image: bool) -> Result<()> {
     let mut c = ff();
     c.arg("-n");
+    if !image {
+        c.arg("-noautorotate");
+    }
     input(&mut c, path)?;
     c.args(["-map", "0:v:0"]);
     if !image {
