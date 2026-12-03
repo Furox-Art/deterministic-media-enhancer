@@ -196,11 +196,9 @@ fn main_job() -> Result<()> {
         }
     };
     if fps > 0 {
-        chain = format!(
-            "{},{}",
-            video::interpolate(timeline.as_ref().unwrap(), fps)?,
-            chain
-        )
+        let t = timeline.as_ref().unwrap();
+        let rate = video::native_rate(&input, t)?;
+        chain = format!("{},{}", video::interpolate(t, fps, &rate)?, chain)
     }
     let stage = Stage::new(Path::new(&output))?;
     let mut candidate = stage.file(&format!("candidate.{out_ext}"))?;

@@ -88,9 +88,14 @@ pub fn cfr(t: &Timeline) -> bool {
 pub fn target_frames(t: &Timeline, fps: i64) -> i64 {
     ((t.duration() as i128 * fps as i128 + 500_000) / 1_000_000) as i64
 }
-pub fn interpolate(t: &Timeline, fps: i64) -> Result<String> {
+pub fn interpolate(t: &Timeline, fps: i64, source_rate: &str) -> Result<String> {
     if !cfr(t) || t.pts[0].abs() > 2000 || t.width < 32 || t.height < 32 {
         return err("Motion interpolation requires near-zero-start CFR video, at least 3 frames and 32x32 pixels");
+    }
+    let (n, d) = parse_rate(source_rate)?;
+    // Rounded frame counts and quantized timestamps cannot establish the source rate.
+    if !matches!(fps, 30 | 60 | 120) || (fps as i128 * d as i128) < n as i128 {
+        return err("Target FPS is lower than source FPS or invalid");
     }
     let count = target_frames(t, fps);
     if count < 1 || count < t.pts.len() as i64 {
@@ -200,7 +205,7 @@ mod tests {
         assert!(validate(&a, &b, 2, 60).is_err());
         a.pts[2] += 10000;
         assert!(!cfr(&a));
-        assert!(interpolate(&a, 60).is_err());
+        assert!(interpolate(&a, 60, "24/1").is_err());
         assert_eq!(timestamp("-0.125000").unwrap(), -125000);
     }
     #[test]
@@ -243,24 +248,103 @@ mod tests {
             tail: 41667,
         };
         assert!(cfr(&src));
-        assert!(interpolate(&src, 20).is_err());
+        assert!(interpolate(&src, 20, "24/1").is_err());
         let tiny = Timeline {
             width: 16,
             height: 120,
             pts: vec![0, 41667, 83333, 125000],
             tail: 41667,
         };
-        assert!(interpolate(&tiny, 60).is_err());
+        assert!(interpolate(&tiny, 60, "24/1").is_err());
         let late = Timeline {
             width: 160,
             height: 120,
             pts: vec![3000, 46667, 88333],
             tail: 41667,
         };
-        assert!(interpolate(&late, 60).is_err());
-        assert!(interpolate(&src, 60)
+        assert!(interpolate(&late, 60, "24/1").is_err());
+        assert!(interpolate(&src, 60, "24/1")
             .unwrap()
             .contains("trim=end_frame=10"));
+    }
+    fn rate_timeline(n: i64, d: i64) -> Timeline {
+        Timeline {
+            width: 64,
+            height: 48,
+            pts: (0..3).map(|i| i * 1_000_000 * d / n).collect(),
+            tail: 1_000_000 * d / n,
+        }
+    }
+    #[test]
+    fn interpolation_uses_exact_source_rate() {
+        for (n, d, fps, allowed) in [
+            (35, 1, 30, false),
+            (24, 1, 30, true),
+            (30, 1, 30, true),
+            (29999, 1000, 30, true),
+            (30001, 1000, 30, false),
+            (30000, 1001, 30, true),
+            (30030, 1001, 30, true),
+            (30031, 1001, 30, false),
+            (60000, 1001, 60, true),
+            (60060, 1001, 60, true),
+            (60061, 1001, 60, false),
+            (120000, 1001, 120, true),
+            (120, 1, 120, true),
+            (1000000, 33334, 30, true),
+            (1000000, 33333, 30, false),
+        ] {
+            let src = rate_timeline(n, d);
+            // These short clips have enough rounded target frames even for down-conversion.
+            assert!(target_frames(&src, fps) >= src.pts.len() as i64);
+            let result = interpolate(&src, fps, &format!("{n}/{d}"));
+            assert_eq!(result.is_ok(), allowed, "{n}/{d} -> {fps}: {result:?}");
+            if !allowed {
+                assert_eq!(
+                    result.unwrap_err().to_string(),
+                    "Target FPS is lower than source FPS or invalid"
+                );
+            }
+        }
+    }
+    #[test]
+    fn interpolation_rejects_invalid_rates() {
+        let src = rate_timeline(30, 1);
+        for fps in [i64::MIN, -1, 0, 1, 29, 31, 121, i64::MAX] {
+            assert!(interpolate(&src, fps, "30/1").is_err(), "target {fps}");
+        }
+        for rate in [
+            "",
+            "30",
+            "0/1",
+            "-1/1",
+            "30/0",
+            "30/-1",
+            "NaN/1",
+            "121/1",
+            "1000001/10000",
+            "30/1000001",
+        ] {
+            assert!(interpolate(&src, 30, rate).is_err(), "source {rate}");
+        }
+    }
+    #[test]
+    fn interpolation_retains_frame_count_guard() {
+        for step in [1, 10000] {
+            let src = Timeline {
+                width: 64,
+                height: 48,
+                pts: vec![0, step, 2 * step],
+                tail: step,
+            };
+            // Even when the supplied rate passes, an inconsistent duration must fail.
+            assert!(cfr(&src));
+            assert!(target_frames(&src, 30) < src.pts.len() as i64);
+            assert_eq!(
+                interpolate(&src, 30, "30/1").unwrap_err().to_string(),
+                "Target FPS is lower than source FPS or invalid"
+            );
+        }
     }
     #[test]
     fn validate_guards() {

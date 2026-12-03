@@ -41,6 +41,18 @@ with tempfile.TemporaryDirectory(prefix="dme agent test ") as temp:
     video=root/"source.mkv"
     subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","testsrc2=size=64x48:rate=24",
                     "-t","0.5","-c:v","ffv1","-threads","1",str(video)],check=True)
+    for source, preset, fps, message in [
+        (video, "precision", "60", "Precision mode requires original FPS"),
+        (video, "hdr10", "60", "HDR10 is video-only and requires original FPS"),
+        (src, "hdr10", "keep", "Video-only operation requested for an image"),
+        (src, "temporal", "keep", "Video-only operation requested for an image"),
+        (video, "multiframe", "keep", "Multiframe requires 2x and keep FPS"),
+    ]:
+        target = root/("invalid-" + preset + source.suffix)
+        response = invoke("enhance", "--input", source, "--output", target,
+                          "--preset", preset, "--fps", fps, ok=False)
+        assert response["error"] == message, response
+        assert not target.exists()
     v=invoke("enhance","--input",video,"--output",root/"out.mkv","--preset","resize","--fps","60")
     assert any(r.get("video_guard")=="timeline" and r.get("accepted") for r in v["reports"])
     assert invoke("verify-repeat","--input",video,"--preset","resize")["match"]

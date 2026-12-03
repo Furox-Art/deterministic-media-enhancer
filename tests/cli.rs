@@ -164,6 +164,64 @@ fn argument_validation_errors() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+fn short_video(root: &Path, rate: &str) -> PathBuf {
+    let source = root.join("source.mkv");
+    let out = Command::new("ffmpeg")
+        .args([
+            "-nostdin", "-v", "error", "-n", "-f", "lavfi", "-i",
+            &format!("testsrc2=size=64x48:rate={rate}"),
+            "-frames:v", "3", "-threads", "1", "-c:v", "ffv1",
+        ])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(std::fs::metadata(&source).unwrap().len() < 64 * 1024);
+    source
+}
+
+#[test]
+fn short_clip_rejects_lower_target_fps() {
+    for (tag, rate) in [("35", "35"), ("fractional", "30001/1000")] {
+        let root = temp_root(&format!("short-lower-{tag}"));
+        let source = short_video(&root, rate);
+        for preset in ["resize", "bm3d"] {
+            let target = root.join(format!("{preset}.mkv"));
+            let out = run(&[
+                source.to_str().unwrap(), target.to_str().unwrap(), "1", preset, "30",
+            ]);
+            assert_eq!(out.status.code(), Some(2), "{rate} {preset}: {}", stderr(&out));
+            assert!(stderr(&out).contains("Target FPS is lower than source FPS or invalid"),
+                    "{rate} {preset}: {}", stderr(&out));
+            assert!(!target.exists());
+            assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[test]
+fn short_clip_allows_equal_and_higher_target_fps() {
+    for (tag, rate) in [("24", "24"), ("30", "30"), ("fractional", "30000/1001")] {
+        let root = temp_root(&format!("short-allowed-{tag}"));
+        let source = short_video(&root, rate);
+        for preset in ["resize", "bm3d"] {
+            let target = root.join(format!("{preset}.mkv"));
+            let out = run(&[
+                source.to_str().unwrap(), target.to_str().unwrap(), "1", preset, "30",
+            ]);
+            assert!(out.status.success(), "{rate} {preset}: {}", stderr(&out));
+            assert!(stderr(&out).contains(r#""video_guard":"timeline","accepted":true"#));
+            if preset == "bm3d" {
+                assert!(stderr(&out).contains(r#""bm3d":"integer_wht_two_stage""#));
+            }
+            assert!(target.is_file());
+            assert!(std::fs::metadata(&target).unwrap().len() < 64 * 1024);
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn analyze_reports_optimizer_json() {

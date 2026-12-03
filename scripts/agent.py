@@ -306,6 +306,10 @@ def check_options(source, scale, preset, fps):
         raise JobError("Video-only operation requested for an image")
     if preset.startswith("multiframe") and (scale != 2 or fps != "keep"):
         raise JobError("Multiframe requires 2x and keep FPS")
+    if preset == "hdr10" and (source.suffix.lower() in IMAGES or fps != "keep"):
+        raise JobError("HDR10 is video-only and requires original FPS")
+    if preset == "precision" and fps != "keep":
+        raise JobError("Precision mode requires original FPS")
 
 
 def check_output(source, raw):

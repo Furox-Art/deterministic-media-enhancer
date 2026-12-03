@@ -1,11 +1,16 @@
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from unittest.mock import patch
 
 agent, engine = map(Path, sys.argv[1:3])
+spec = importlib.util.spec_from_file_location("dme_agent", agent)
+agent_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(agent_module)
 
 def invoke(*args, ok=True, executable=engine):
     result = subprocess.run([sys.executable, str(agent), "--engine", str(executable), *map(str,args)],
@@ -31,6 +36,33 @@ with tempfile.TemporaryDirectory(prefix="dme batch ") as tmp:
         manifest.write_text(json.dumps({"jobs":jobs}),encoding="utf-8")
     def job(name, out):
         return {"input":name,"output":out,"preset":"resize","scale":2}
+    invalid_options = [
+        (video.name, "precision", "60", "Precision mode requires original FPS"),
+        *[(video.name, "hdr10", fps, "HDR10 is video-only and requires original FPS")
+          for fps in ("30", "60", "120")],
+        (src.name, "hdr10", "keep", "Video-only operation requested for an image"),
+    ]
+    for name, preset, fps, message in invalid_options:
+        suffix = Path(name).suffix
+        first, second = root/"preflight-first.png", root/("preflight-second" + suffix)
+        write([job(src.name, first.name),
+               dict(job(name, second.name), preset=preset, fps=fps)])
+        for dry_run in (True, False):
+            # A valid first job must not reach rendering when a later job is invalid.
+            with patch.object(agent_module, "process_job") as process:
+                try:
+                    agent_module.batch(engine, manifest, dry_run=dry_run)
+                except agent_module.JobError as exc:
+                    assert str(exc) == "Job 2 preflight: " + message, str(exc)
+                else:
+                    raise AssertionError((preset, fps, dry_run, "invalid plan accepted"))
+                process.assert_not_called()
+            args = ("--dry-run",) if dry_run else ()
+            response = invoke("batch", "--manifest", manifest, *args, ok=False)
+            assert response["error"] == "Job 2 preflight: " + message, response
+            assert "jobs" not in response, response
+            assert not first.exists() and not second.exists()
+            assert not list(root.glob(".dme-agent-*"))
     jobs = [job(src.name,"first.png"), job("bad.png","failed.png"),job(video.name,"last.mkv")]
     write(jobs)
     plan = invoke("batch","--manifest",manifest,"--dry-run")

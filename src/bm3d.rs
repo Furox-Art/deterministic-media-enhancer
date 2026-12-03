@@ -285,7 +285,7 @@ pub fn encode_native(
     if fps > 0 {
         chain = format!(
             "{},{}",
-            video::interpolate(t.ok_or("Video required")?, fps)?,
+            video::interpolate(t.ok_or("Video required")?, fps, &rate)?,
             chain
         )
     }
@@ -559,6 +559,38 @@ mod tests {
     fn combine_keeps_uncovered_pixels() {
         assert_eq!(combine(&[5, 7, 9], &[0, 12, 0], &[0, 2, 0]), vec![5, 6, 9]);
         assert_eq!(combine(&[200], &[900], &[4]), vec![225]);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn native_video_rejects_lower_target_fps_before_encoding() {
+        let script = "#!/bin/sh\nprintf invoked > \"$(dirname \"$0\")/ffmpeg-called\"\nexit 1\n";
+        let probe = "#!/bin/sh\nprintf '35/1\\n'\n";
+        let shim = crate::testutil::Shim::new(&[("ffmpeg", script), ("ffprobe", probe)]);
+        let base = shim.path().join("in.mkv");
+        let out = shim.path().join("out.mkv");
+        let timeline = crate::video::Timeline {
+            width: 32,
+            height: 32,
+            pts: vec![0, 28571, 57142],
+            tail: 28571,
+        };
+        let error = encode_native(
+            base.to_str().unwrap(),
+            out.to_str().unwrap(),
+            32,
+            32,
+            Some(&timeline),
+            1,
+            30,
+            "bm3d",
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Target FPS is lower than source FPS or invalid"
+        );
+        assert!(!out.exists());
+        assert!(!shim.path().join("ffmpeg-called").exists());
     }
     #[cfg(unix)]
     #[test]
