@@ -1,0 +1,202 @@
+name: Release
+
+# Publishes a tagged version to PyPI and npm with Trusted Publishing (OIDC);
+# the repository holds no registry tokens. One-time registrations required:
+#
+#   PyPI: project deterministic-media-enhancer -> Publishing -> Trusted
+#   Publisher -> GitHub: owner Furox-Art, repository
+#   deterministic-media-enhancer, workflow release.yml, environment pypi.
+#
+#   npm: package deterministic-media-enhancer -> Trusted Publisher -> GitHub
+#   Actions: owner Furox-Art, repository deterministic-media-enhancer,
+#   workflow file release.yml, environment npm. Configurations created after
+#   2026-09-03 default to stage-only, so the "npm publish" allowed action must
+#   be ticked explicitly.
+#
+# If a registration was missing when the tag was pushed, register it and
+# re-run the failed job from the Actions tab (or dispatch this workflow on the
+# tag ref).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-pypi:
+    name: Build, test, and publish to PyPI
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: pypi
+      url: https://pypi.org/project/deterministic-media-enhancer/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Verify the tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Verify version lockstep across tag and manifests
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json, os, re, tomllib
+          from pathlib import Path
+
+          def canon(v):
+              v = v.strip().lower()
+              if v.startswith("v"):
+                  v = v[1:]
+              m = re.fullmatch(r"(\d+(?:\.\d+)*)(?:-?rc[.-]?(\d+))?", v)
+              if not m:
+                  raise SystemExit(f"cannot canonicalize version: {v!r}")
+              return m.group(1) + ("rc" + m.group(2) if m.group(2) else "")
+
+          cargo = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
+          pyproject = tomllib.loads(Path("packaging/python/pyproject.toml").read_text())["project"]["version"]
+          npm = json.loads(Path("packaging/npm/package.json").read_text())["version"]
+          launcher = re.search(r'^VERSION = "([^"]+)"$', Path("packaging/python/dme_package/launcher.py").read_text(), re.M).group(1)
+          versions = {
+              "RELEASE_TAG": canon(os.environ["RELEASE_TAG"]),
+              "Cargo.toml": canon(cargo),
+              "pyproject": canon(pyproject),
+              "npm": canon(npm),
+              "launcher": canon(launcher),
+          }
+          if len(set(versions.values())) != 1:
+              raise SystemExit("version lockstep violation: " + json.dumps(versions))
+          print("lockstep ok:", json.dumps(versions))
+          PY
+
+      - name: Install FFmpeg and FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Stage and build release archives
+        run: |
+          python -m pip install --upgrade "setuptools>=77" wheel build
+          python scripts/package.py --output build/packages
+
+      - name: Install and run every archive end to end
+        run: python scripts/test_packages.py build/packages/dist
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+        with:
+          packages-dir: build/packages/dist
+
+  publish-npm:
+    name: Build, test, and publish to npm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/deterministic-media-enhancer
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Verify the tagged commit is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Verify version lockstep across tag and manifests
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import json, os, re, tomllib
+          from pathlib import Path
+
+          def canon(v):
+              v = v.strip().lower()
+              if v.startswith("v"):
+                  v = v[1:]
+              m = re.fullmatch(r"(\d+(?:\.\d+)*)(?:-?rc[.-]?(\d+))?", v)
+              if not m:
+                  raise SystemExit(f"cannot canonicalize version: {v!r}")
+              return m.group(1) + ("rc" + m.group(2) if m.group(2) else "")
+
+          cargo = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
+          pyproject = tomllib.loads(Path("packaging/python/pyproject.toml").read_text())["project"]["version"]
+          npm = json.loads(Path("packaging/npm/package.json").read_text())["version"]
+          launcher = re.search(r'^VERSION = "([^"]+)"$', Path("packaging/python/dme_package/launcher.py").read_text(), re.M).group(1)
+          versions = {
+              "RELEASE_TAG": canon(os.environ["RELEASE_TAG"]),
+              "Cargo.toml": canon(cargo),
+              "pyproject": canon(pyproject),
+              "npm": canon(npm),
+              "launcher": canon(launcher),
+          }
+          if len(set(versions.values())) != 1:
+              raise SystemExit("version lockstep violation: " + json.dumps(versions))
+          print("lockstep ok:", json.dumps(versions))
+          PY
+
+      - name: Install FFmpeg and FFprobe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - name: Stage and build release archives
+        run: |
+          python -m pip install --upgrade "setuptools>=77" wheel build
+          python scripts/package.py --output build/packages
+
+      - name: Install and run the npm archive end to end
+        run: python scripts/test_packages.py --npm-only build/packages/dist
+
+      - name: Upgrade npm for Trusted Publishing
+        run: npm install --global npm@11.15.0
+
+      - name: Publish to npm
+        working-directory: build/packages/npm-src
+        run: npm publish --provenance --access public

@@ -4,6 +4,10 @@
 
 An AI agent skill for local, offline image and video enhancement without trained models, cloud services, telemetry or usage fees. No desktop application or GUI. Start with [SKILL.md](SKILL.md).
 
+## v1.0.0-rc6 — package fix: registry artifacts now bundle the full skill
+
+The 1.0.0rc5 registry artifacts were launcher-only and their commands failed (see the packaging section below). rc6 fixes packaging: both the wheel and the npm tarball now bundle the Rust source tree, SKILL.md, scripts, tests and reference documentation, staging is enforced by fail-closed `prepack`/`setup.py` guards, and the new `.github/workflows/release.yml` runs the offline end-to-end package tests and publishes the tested archives to PyPI and npm via OIDC Trusted Publishing. The engine is unchanged from v1.0.0-rc5, so the quality measurements below (recorded with the rc5 engine) still apply.
+
 ## v1.0.0-rc5 — conservative denoising, BT.709 handling and package distributions
 
 The Rust CLI uses FFmpeg CPU filters and has no third-party Rust crate dependencies. Supported scales: 1x, 2x, 4x, 8x. Image output: PNG. Video output: FFV1/FLAC MKV, H.264/AAC MP4, or explicit static HDR10 lossless HEVC/FLAC MKV. Existing outputs are never intentionally overwritten. The CLI is the underlying engine for the agent skill; the supported agent entry point is scripts/agent.py.
@@ -101,18 +105,18 @@ build/skill/dme --synthetic-benchmark 1000
 
 ## Install the agent skill from a package
 
-The published 1.0.0rc5 artifacts are launcher-only: the PyPI wheel ships `dme_package/launcher.py` plus package metadata, and the npm tarball ships only `bin/dme.cjs` and `package.json`. Neither artifact bundles the Rust source tree, SKILL.md, tests or reference documentation. The PyPI launcher fails closed with `Packaged skill source missing`, and the npm wrapper shells out to `dme_package/launcher.py`, which is not in the tarball, so both packaged commands currently fail. The engine ships from source: clone the repository and run `bash scripts/build.sh` (see the build-on-Linux section below). The release build (`python3 scripts/package.py`) stages the launcher, Rust source, SKILL.md, scripts, tests and references into both artifacts, so the next release will bundle the full skill. The Rust crate is not published on crates.io (`publish = false` in `Cargo.toml`); `cargo install` is not supported. The packages do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
+The published 1.0.0rc5 artifacts are launcher-only and broken: the PyPI wheel ships `dme_package/launcher.py` plus package metadata, and the npm tarball ships only `bin/dme.cjs` and `package.json`. Neither artifact bundles the Rust source tree, SKILL.md, tests or reference documentation, so the packaged commands fail (`Packaged skill source missing` from the PyPI launcher; the npm wrapper shells out to a `dme_package/launcher.py` that is not in the tarball). 1.0.0rc6 fixes this: the release build (`python3 scripts/package.py`) stages the launcher, Rust source, SKILL.md, scripts, tests and references into both artifacts, and `.github/workflows/release.yml` publishes the tested archives on every `v*` tag. Until the v1.0.0-rc6 release run completes, the registries still serve the broken rc5 artifacts; the engine always ships from source as well — clone the repository and run `bash scripts/build.sh` (see the build-on-Linux section below). The Rust crate is not published on crates.io (`publish = false` in `Cargo.toml`); `cargo install` is not supported. The packages do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
 
-Published registry packages (release candidate):
+Registry packages, once the v1.0.0-rc6 release workflow completes (rc5 remains on the registries, broken, until then):
 
 ```sh
-python3 -m pip install deterministic-media-enhancer==1.0.0rc5
-# OR: npm install -g deterministic-media-enhancer@1.0.0-rc.5
+python3 -m pip install deterministic-media-enhancer==1.0.0rc6
+# OR: npm install -g deterministic-media-enhancer@1.0.0-rc.6
 ```
 
-[PyPI](https://pypi.org/project/deterministic-media-enhancer/1.0.0rc5/) · [npm](https://www.npmjs.com/package/deterministic-media-enhancer/v/1.0.0-rc.5)
+[PyPI](https://pypi.org/project/deterministic-media-enhancer/) · [npm](https://www.npmjs.com/package/deterministic-media-enhancer)
 
-The packaged quickstart requires the next release, which bundles the skill sources:
+The rc6 packaged quickstart (bundled skill sources):
 
 ```sh
 dme build
@@ -121,7 +125,7 @@ dme skill-path
 dme enhance --input input.png --output restored.png --preset bm3d-soft
 ```
 
-Until then, build and run from a repository checkout:
+You can also build and run from a repository checkout:
 
 ```sh
 git clone https://github.com/Furox-Art/deterministic-media-enhancer.git
@@ -132,7 +136,7 @@ python3 scripts/agent.py doctor
 
 Use only one global dme launcher at a time, or isolate each package installation. `dme build` explicitly compiles and runs the tests offline, then installs the verified engine in a source-hash-specific user cache under XDG_CACHE_HOME (default ~/.cache). Optional `dme build --gpu` requires a locally available CUDA compiler/runtime. `dme skill-path` prints the directory containing SKILL.md. For local release artifacts use pip install with the wheel path or npm install with the tgz path. No registry connection is required for enhancement or engine build.
 
-Maintainers: `python3 scripts/package.py --output build/packages-rc5` creates a wheel, Python source archive and npm tarball using existing build/setuptools/wheel/npm; checksums are recorded. Packaging from the raw `packaging/` directories fails closed: the npm `prepack` guard and the Python `setup.py` guard reject artifacts that were not staged by this script. `python3 scripts/test_packages.py build/packages-rc5/dist` installs the artifacts into isolated temporary locations and tests them without registry access. See references/validation-rc5.md for measured quality and release verification.
+Maintainers: `python3 scripts/package.py --output build/packages` creates a wheel, Python source archive and npm tarball using existing build/setuptools/wheel/npm; checksums are recorded. Packaging from the raw `packaging/` directories fails closed: the npm `prepack` guard and the Python `setup.py` guard reject artifacts that were not staged by this script. `python3 scripts/test_packages.py build/packages/dist` (or `--npm-only`) installs the artifacts into isolated temporary locations and tests them without registry access; the release workflow runs exactly this before publishing. See references/validation-rc5.md for measured quality (engine unchanged in rc6).
 
 ## Build on Linux
 
