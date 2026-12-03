@@ -105,16 +105,16 @@ build/skill/dme --synthetic-benchmark 1000
 
 ## Install the agent skill from a package
 
-The published 1.0.0rc5 artifacts are launcher-only and broken: the PyPI wheel ships `dme_package/launcher.py` plus package metadata, and the npm tarball ships only `bin/dme.cjs` and `package.json`. Neither artifact bundles the Rust source tree, SKILL.md, tests or reference documentation, so the packaged commands fail (`Packaged skill source missing` from the PyPI launcher; the npm wrapper shells out to a `dme_package/launcher.py` that is not in the tarball). 1.0.0rc6 fixes this: the release build (`python3 scripts/package.py`) stages the launcher, Rust source, SKILL.md, scripts, tests and references into both artifacts, and `.github/workflows/release.yml` publishes the tested archives on every `v*` tag. Until the v1.0.0-rc6 release run completes, the registries still serve the broken rc5 artifacts; the engine always ships from source as well — clone the repository and run `bash scripts/build.sh` (see the build-on-Linux section below). The Rust crate is not published on crates.io (`publish = false` in `Cargo.toml`); `cargo install` is not supported. The packages do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
+The published 1.0.0rc5 artifacts are launcher-only and broken: the PyPI wheel ships `dme_package/launcher.py` plus package metadata, and the npm tarball ships only `bin/dme.cjs` and `package.json`. Neither artifact bundles the Rust source tree, SKILL.md, tests or reference documentation, so the packaged commands fail (`Packaged skill source missing` from the PyPI launcher; the npm wrapper shells out to a `dme_package/launcher.py` that is not in the tarball). 1.0.0rc6 fixes this: both registries now serve 1.0.0rc6, which bundles the launcher, Rust source, SKILL.md, scripts, tests and references in every artifact (staged by `python3 scripts/package.py` behind fail-closed `prepack`/`setup.py` guards), published by `.github/workflows/release.yml` on the `v*` tag. Do not install the older 1.0.0rc5 artifacts. The engine always ships from source as well — clone the repository and run `bash scripts/build.sh` (see the build-on-Linux section below). The Rust crate is not published on crates.io (`publish = false` in `Cargo.toml`); `cargo install` is not supported. The packages do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
 
-Registry packages, once the v1.0.0-rc6 release workflow completes (rc5 remains on the registries, broken, until then):
+Published registry packages (release candidate; the npm release publishes a prerelease under the `rc` dist-tag, so pin the version as shown):
 
 ```sh
 python3 -m pip install deterministic-media-enhancer==1.0.0rc6
 # OR: npm install -g deterministic-media-enhancer@1.0.0-rc.6
 ```
 
-[PyPI](https://pypi.org/project/deterministic-media-enhancer/) · [npm](https://www.npmjs.com/package/deterministic-media-enhancer)
+[PyPI](https://pypi.org/project/deterministic-media-enhancer/1.0.0rc6/) · [npm](https://www.npmjs.com/package/deterministic-media-enhancer/v/1.0.0-rc.6)
 
 The rc6 packaged quickstart (bundled skill sources):
 
