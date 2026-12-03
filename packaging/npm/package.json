@@ -19,6 +19,9 @@
     "dme_package/launcher.py",
     "dme_package/skill"
   ],
+  "scripts": {
+    "prepack": "node scripts/verify-package.cjs"
+  },
   "engines": {
     "node": ">=18"
   },

@@ -26,7 +26,7 @@ def main():
         for name in ("LICENSE", "SKILL.md", "Cargo.toml", "Cargo.lock"):
             shutil.copy2(ROOT / name, skill / name)
         for folder, patterns in {"src":("*.rs",), "scripts":("*.py","*.sh"), "gpu":("*.cu",),
-                                 "references":("*.md",), "tests":("*.py","*.sh")}.items():
+                                 "references":("*.md",), "tests":("*.py","*.sh","*.rs")}.items():
             (skill/folder).mkdir()
             for pattern in patterns:
                 for f in sorted((ROOT/folder).glob(pattern)):

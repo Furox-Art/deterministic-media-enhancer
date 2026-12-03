@@ -101,24 +101,38 @@ build/skill/dme --synthetic-benchmark 1000
 
 ## Install the agent skill from a package
 
-Both distributions contain the same Rust source, agent interface, SKILL.md, tests and documentation. They do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
+The published 1.0.0rc5 artifacts are launcher-only: the PyPI wheel ships `dme_package/launcher.py` plus package metadata, and the npm tarball ships only `bin/dme.cjs` and `package.json`. Neither artifact bundles the Rust source tree, SKILL.md, tests or reference documentation. The PyPI launcher fails closed with `Packaged skill source missing`, and the npm wrapper shells out to `dme_package/launcher.py`, which is not in the tarball, so both packaged commands currently fail. The engine ships from source: clone the repository and run `bash scripts/build.sh` (see the build-on-Linux section below). The release build (`python3 scripts/package.py`) stages the launcher, Rust source, SKILL.md, scripts, tests and references into both artifacts, so the next release will bundle the full skill. The Rust crate is not published on crates.io (`publish = false` in `Cargo.toml`); `cargo install` is not supported. The packages do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
 
 Published registry packages (release candidate):
 
 ```sh
 python3 -m pip install deterministic-media-enhancer==1.0.0rc5
 # OR: npm install -g deterministic-media-enhancer@1.0.0-rc.5
+```
 
 [PyPI](https://pypi.org/project/deterministic-media-enhancer/1.0.0rc5/) · [npm](https://www.npmjs.com/package/deterministic-media-enhancer/v/1.0.0-rc.5)
+
+The packaged quickstart requires the next release, which bundles the skill sources:
+
+```sh
 dme build
 dme doctor
 dme skill-path
 dme enhance --input input.png --output restored.png --preset bm3d-soft
 ```
 
+Until then, build and run from a repository checkout:
+
+```sh
+git clone https://github.com/Furox-Art/deterministic-media-enhancer.git
+cd deterministic-media-enhancer
+bash scripts/build.sh
+python3 scripts/agent.py doctor
+```
+
 Use only one global dme launcher at a time, or isolate each package installation. `dme build` explicitly compiles and runs the tests offline, then installs the verified engine in a source-hash-specific user cache under XDG_CACHE_HOME (default ~/.cache). Optional `dme build --gpu` requires a locally available CUDA compiler/runtime. `dme skill-path` prints the directory containing SKILL.md. For local release artifacts use pip install with the wheel path or npm install with the tgz path. No registry connection is required for enhancement or engine build.
 
-Maintainers: `python3 scripts/package.py --output build/packages-rc5` creates a wheel, Python source archive and npm tarball using existing build/setuptools/wheel/npm; checksums are recorded. `python3 scripts/test_packages.py build/packages-rc5/dist` installs the artifacts into isolated temporary locations and tests them without registry access. See references/validation-rc5.md for measured quality and release verification.
+Maintainers: `python3 scripts/package.py --output build/packages-rc5` creates a wheel, Python source archive and npm tarball using existing build/setuptools/wheel/npm; checksums are recorded. Packaging from the raw `packaging/` directories fails closed: the npm `prepack` guard and the Python `setup.py` guard reject artifacts that were not staged by this script. `python3 scripts/test_packages.py build/packages-rc5/dist` installs the artifacts into isolated temporary locations and tests them without registry access. See references/validation-rc5.md for measured quality and release verification.
 
 ## Build on Linux
 
