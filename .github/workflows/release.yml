@@ -109,10 +109,16 @@ jobs:
       - name: Install and run every archive end to end
         run: python scripts/test_packages.py build/packages/dist
 
+      - name: Collect the Python distributions
+        run: |
+          mkdir -p build/pypi
+          cp build/packages/dist/*.whl build/packages/dist/*.tar.gz build/pypi/
+
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
-          packages-dir: build/packages/dist
+          packages-dir: build/pypi
+          skip-existing: true
 
   publish-npm:
     name: Build, test, and publish to npm
@@ -201,7 +207,9 @@ jobs:
         working-directory: build/packages/npm-src
         run: |
           VERSION=$(python3 -c "import json;print(json.load(open('package.json'))['version'])")
-          if [[ "$VERSION" == *-* ]]; then
+          if npm view "deterministic-media-enhancer@$VERSION" version >/dev/null 2>&1; then
+            echo "deterministic-media-enhancer@$VERSION is already on the registry; skipping publish."
+          elif [[ "$VERSION" == *-* ]]; then
             npm publish --provenance --access public --tag rc
           else
             npm publish --provenance --access public
