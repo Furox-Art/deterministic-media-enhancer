@@ -199,4 +199,10 @@ jobs:
 
       - name: Publish to npm
         working-directory: build/packages/npm-src
-        run: npm publish --provenance --access public
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('package.json'))['version'])")
+          if [[ "$VERSION" == *-* ]]; then
+            npm publish --provenance --access public --tag rc
+          else
+            npm publish --provenance --access public
+          fi
