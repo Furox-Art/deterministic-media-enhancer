@@ -140,7 +140,9 @@ Maintainers: `python3 scripts/package.py --output build/packages` creates a whee
 
 ## Build on Linux
 
-Dependencies: Rust 1.85+ with Cargo (including the platform linker; tested with Rust 1.99.0), Python 3, FFmpeg and FFprobe (with libx264 and libx265). A C++ compiler, CMake, Qt, Python package downloads and Rust crate downloads are not required. Build with bash scripts/build.sh; it checks existing local dependencies, builds offline with the lockfile, runs unit and integration tests, and installs the verified native engine at build/skill/dme.
+Dependencies: Rust 1.85+ with Cargo (including the platform linker; CI runs the current stable toolchain, rustc 1.100.1), Python 3, FFmpeg and FFprobe (with libx264 and libx265). A C++ compiler, CMake, Qt, Python package downloads and Rust crate downloads are not required. Build with bash scripts/build.sh; it checks existing local dependencies, builds offline with the lockfile, runs unit and integration tests, and installs the verified native engine at build/skill/dme.
+
+CI (`.github/workflows/ci.yml`) runs three jobs on Ubuntu: `lint` (`cargo fmt --all -- --check` and `cargo clippy --all-targets --locked --offline -- -D warnings`), `test` (offline build, `cargo test`, the twelve integration suites in `scripts/test.py` and a synthetic-benchmark smoke check), and `coverage` (an instrumented build whose exported lcov report must show every line of `src/*.rs` and `tests/cli.rs` executed at least once, with no ignored test). `.github/workflows/codeql.yml` adds CodeQL code scanning for the Rust and Python sources.
 
 ```sh
 bash scripts/build.sh
