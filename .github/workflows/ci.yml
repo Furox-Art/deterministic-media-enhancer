@@ -15,6 +15,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: rustfmt and clippy (Ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain with clippy and rustfmt
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Print toolchain versions
+        run: |
+          rustc --version
+          cargo --version
+          cargo clippy --version
+          cargo fmt --version
+
+      - name: Reject unformatted sources
+        run: cargo fmt --all -- --check
+
+      - name: Reject clippy warnings
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: cargo clippy --all-targets --locked --offline -- -D warnings
+
   test:
     name: Build, unit tests, and integration suite (Ubuntu)
     runs-on: ubuntu-24.04
