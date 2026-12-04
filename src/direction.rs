@@ -170,11 +170,11 @@ pub fn restore(a: &[u8], w: usize, h: usize) -> Result<(Vec<u8>, i64)> {
 mod tests {
     use super::*;
     fn fixture() -> Vec<u8> {
-        let w = 160;
-        let h = 160;
+        let w: i32 = 160;
+        let h: i32 = 160;
         (0..w * h)
             .map(|i| {
-                let (x, y) = ((i % w) as i32, (i / w) as i32);
+                let (x, y) = (i % w, i / w);
                 let q = match (x / 80, y / 80) {
                     (0, 0) => x,
                     (1, 0) => y,
@@ -243,7 +243,7 @@ mod tests {
             }
         }
         assert_eq!(estimate(&low, 64, 64), None);
-        assert!(restore(&vec![0u8; 100], 10, 10).is_err());
+        assert!(restore(&[0u8; 100], 10, 10).is_err());
         assert!(restore(&[], 0, 0).is_err());
     }
 }

@@ -19,10 +19,10 @@ fn metadata(path: &str) -> Result<Tags> {
             if key == "side_data_type" {
                 return err("Precision mode does not support stream side-data metadata");
             }
-            if key == "pix_fmt" || KEYS.contains(&key) {
-                if tags.insert(key.into(), val.into()).is_some() {
-                    return err("Ambiguous color metadata");
-                }
+            if (key == "pix_fmt" || KEYS.contains(&key))
+                && tags.insert(key.into(), val.into()).is_some()
+            {
+                return err("Ambiguous color metadata");
             }
         }
     }

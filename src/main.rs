@@ -209,16 +209,16 @@ fn main_job() -> Result<()> {
     } else if preset.starts_with("multiframe") {
         multiframe::encode_multi(&input, &candidate, timeline.as_ref().unwrap(), preset)?
     } else if matches!(preset, "bm3d" | "bm3d-soft" | "blind" | "motion-deblur") {
-        bm3d::encode_native(
-            &input,
-            &candidate,
-            iw,
-            ih,
-            timeline.as_ref(),
-            s,
+        bm3d::encode_native(bm3d::NativeJob {
+            path: &input,
+            out: &candidate,
+            w: iw,
+            h: ih,
+            timeline: timeline.as_ref(),
+            scale: s,
             fps,
             preset,
-        )?;
+        })?;
     } else {
         encode(&input, &candidate, &chain, image)?
     }

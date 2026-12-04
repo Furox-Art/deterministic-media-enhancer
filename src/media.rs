@@ -441,11 +441,15 @@ mod tests {
     #[test]
     fn staging_directory_lifecycle() {
         let _guard = STAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let root = std::env::temp_dir().join(format!("dme-stage-{}-{}", std::process::id(), line!()));
+        let root =
+            std::env::temp_dir().join(format!("dme-stage-{}-{}", std::process::id(), line!()));
         fs::create_dir_all(&root).unwrap();
         let stage = Stage::new(&root.join("out.png")).unwrap();
         assert!(stage.0.is_dir());
-        assert!(stage.file("candidate.png").unwrap().ends_with("candidate.png"));
+        assert!(stage
+            .file("candidate.png")
+            .unwrap()
+            .ends_with("candidate.png"));
         let dir = stage.0.clone();
         drop(stage);
         assert!(!dir.exists());
@@ -456,11 +460,8 @@ mod tests {
     #[test]
     fn staging_exhaustion_reports_error() {
         let _guard = STAGE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let root = std::env::temp_dir().join(format!(
-            "dme-stage-full-{}-{}",
-            std::process::id(),
-            line!()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("dme-stage-full-{}-{}", std::process::id(), line!()));
         fs::create_dir_all(&root).unwrap();
         let start = SEQ.load(Ordering::Relaxed);
         for i in 0..1024 {
@@ -470,10 +471,7 @@ mod tests {
         let error = Stage::new(&root.join("out.png"))
             .err()
             .expect("staging must be exhausted");
-        assert_eq!(
-            error.to_string(),
-            "Cannot create private staging directory"
-        );
+        assert_eq!(error.to_string(), "Cannot create private staging directory");
         fs::remove_dir_all(&root).unwrap();
     }
     #[cfg(unix)]

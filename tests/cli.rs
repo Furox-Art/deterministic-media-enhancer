@@ -46,10 +46,9 @@ fn add_shim(dir: &Path, name: &str, body: &str) {
 #[cfg(unix)]
 fn run_path(dir: &Path, args: &[&str]) -> Output {
     let old = std::env::var_os("PATH").unwrap_or_default();
-    let joined = std::env::join_paths(
-        std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&old)),
-    )
-    .unwrap();
+    let joined =
+        std::env::join_paths(std::iter::once(dir.to_path_buf()).chain(std::env::split_paths(&old)))
+            .unwrap();
     bin().env("PATH", joined).args(args).output().unwrap()
 }
 
@@ -110,7 +109,9 @@ fn reference_benchmark_modes() {
     assert!(stderr(&out).contains("Invalid reference benchmark mode"));
     let out = run(&["--reference-benchmark", p, "32", "1", "noise"]);
     assert!(out.status.success());
-    assert!(String::from_utf8(out.stdout).unwrap().contains("\"index\":0"));
+    assert!(String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("\"index\":0"));
     let out = run(&["--reference-benchmark", p, "32", "1", "motion"]);
     assert!(out.status.success());
     let out = run(&["--reference-benchmark", p, "31", "1", "noise"]);
@@ -135,8 +136,14 @@ fn argument_validation_errors() {
         (&[&png, o, "2", "nope"], "Invalid preset"),
         (&[&png, o, "3", "clean"], "Invalid scale"),
         (&[&png, o, "2", "clean", "45"], "Invalid target FPS"),
-        (&[&png, &out_mkv, "2", "clean"], "Unsupported output extension"),
-        (&[&png, o, "2", "temporal"], "Video-only operation requested for image"),
+        (
+            &[&png, &out_mkv, "2", "clean"],
+            "Unsupported output extension",
+        ),
+        (
+            &[&png, o, "2", "temporal"],
+            "Video-only operation requested for image",
+        ),
         (
             &[&mkv, &out2, "2", "hdr10", "60"],
             "HDR10 is video-only and requires original FPS",
@@ -168,9 +175,20 @@ fn short_video(root: &Path, rate: &str) -> PathBuf {
     let source = root.join("source.mkv");
     let out = Command::new("ffmpeg")
         .args([
-            "-nostdin", "-v", "error", "-n", "-f", "lavfi", "-i",
+            "-nostdin",
+            "-v",
+            "error",
+            "-n",
+            "-f",
+            "lavfi",
+            "-i",
             &format!("testsrc2=size=64x48:rate={rate}"),
-            "-frames:v", "3", "-threads", "1", "-c:v", "ffv1",
+            "-frames:v",
+            "3",
+            "-threads",
+            "1",
+            "-c:v",
+            "ffv1",
         ])
         .arg(&source)
         .output()
@@ -188,11 +206,23 @@ fn short_clip_rejects_lower_target_fps() {
         for preset in ["resize", "bm3d"] {
             let target = root.join(format!("{preset}.mkv"));
             let out = run(&[
-                source.to_str().unwrap(), target.to_str().unwrap(), "1", preset, "30",
+                source.to_str().unwrap(),
+                target.to_str().unwrap(),
+                "1",
+                preset,
+                "30",
             ]);
-            assert_eq!(out.status.code(), Some(2), "{rate} {preset}: {}", stderr(&out));
-            assert!(stderr(&out).contains("Target FPS is lower than source FPS or invalid"),
-                    "{rate} {preset}: {}", stderr(&out));
+            assert_eq!(
+                out.status.code(),
+                Some(2),
+                "{rate} {preset}: {}",
+                stderr(&out)
+            );
+            assert!(
+                stderr(&out).contains("Target FPS is lower than source FPS or invalid"),
+                "{rate} {preset}: {}",
+                stderr(&out)
+            );
             assert!(!target.exists());
             assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
         }
@@ -208,7 +238,11 @@ fn short_clip_allows_equal_and_higher_target_fps() {
         for preset in ["resize", "bm3d"] {
             let target = root.join(format!("{preset}.mkv"));
             let out = run(&[
-                source.to_str().unwrap(), target.to_str().unwrap(), "1", preset, "30",
+                source.to_str().unwrap(),
+                target.to_str().unwrap(),
+                "1",
+                preset,
+                "30",
             ]);
             assert!(out.status.success(), "{rate} {preset}: {}", stderr(&out));
             assert!(stderr(&out).contains(r#""video_guard":"timeline","accepted":true"#));
@@ -229,7 +263,12 @@ fn analyze_reports_optimizer_json() {
     let png = write_input(&root, "in.png");
     let dir = shim_dir("analyze");
     let noisy = dir.join("noisy.pgm");
-    pgm_file(&noisy, 8, 8, |x, y| if (x + y) % 2 == 0 { 128 } else { 132 });
+    pgm_file(
+        &noisy,
+        8,
+        8,
+        |x, y| if (x + y) % 2 == 0 { 128 } else { 132 },
+    );
     add_shim(
         &dir,
         "ffmpeg",
@@ -280,10 +319,7 @@ fn auto_falls_back_to_baseline_after_guard_rejection() {
             dir.display()
         ),
     );
-    let out = run_path(
-        &dir,
-        &[&png, out_file.to_str().unwrap(), "2", "auto"],
-    );
+    let out = run_path(&dir, &[&png, out_file.to_str().unwrap(), "2", "auto"]);
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(stderr(&out).contains(r#""fallback":"baseline""#));
     assert!(out_file.is_file());
@@ -335,10 +371,7 @@ fn image_output_pixel_limit_is_enforced() {
         "ffmpeg",
         &format!("#!/bin/sh\ncat '{}'\n", dir.join("big.pgm").display()),
     );
-    let out = run_path(
-        &dir,
-        &[&png, out_file.to_str().unwrap(), "8", "clean"],
-    );
+    let out = run_path(&dir, &[&png, out_file.to_str().unwrap(), "8", "clean"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr(&out).contains("Requested image output exceeds QA pixel limit"));
     let _ = std::fs::remove_dir_all(&dir);

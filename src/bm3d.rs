@@ -220,7 +220,7 @@ pub fn restore(src: &[u8], w: usize, h: usize) -> Result<(Vec<u8>, i64)> {
 pub fn soften(src: &[u8], filtered: &[u8]) -> Vec<u8> {
     src.iter()
         .zip(filtered)
-        .map(|(&a, &b)| ((a as u16 + b as u16 + 1) / 2) as u8)
+        .map(|(&a, &b)| (a as u16 + b as u16).div_ceil(2) as u8)
         .collect()
 }
 
@@ -238,16 +238,30 @@ fn read_frame(r: &mut impl Read, buffer: &mut [u8]) -> Result<bool> {
     Ok(true)
 }
 
-pub fn encode_native(
-    path: &str,
-    out: &str,
-    w: usize,
-    h: usize,
-    t: Option<&Timeline>,
-    scale: usize,
-    fps: i64,
-    preset: &str,
-) -> Result<()> {
+/// One native BM3D-family encode request. Geometry, timeline and rate travel
+/// together so the entry point keeps a single argument.
+pub struct NativeJob<'a> {
+    pub path: &'a str,
+    pub out: &'a str,
+    pub w: usize,
+    pub h: usize,
+    pub timeline: Option<&'a Timeline>,
+    pub scale: usize,
+    pub fps: i64,
+    pub preset: &'a str,
+}
+
+pub fn encode_native(job: NativeJob<'_>) -> Result<()> {
+    let NativeJob {
+        path,
+        out,
+        w,
+        h,
+        timeline: t,
+        scale,
+        fps,
+        preset,
+    } = job;
     let n = w.checked_mul(h).ok_or("Pixel count overflow")?;
     if w < 32 || h < 32 || n > LIMIT {
         return err("Native BM3D requires 32x32 minimum and at most 2073600 source pixels");
@@ -437,7 +451,7 @@ mod tests {
     }
     #[test]
     fn estimate_small_and_starts() {
-        assert_eq!(estimate(&vec![9u8; 64], 8, 8), 0);
+        assert_eq!(estimate(&[9u8; 64], 8, 8), 0);
         assert_eq!(starts(32), [0usize, 4, 8, 12, 16, 20, 24]);
         let unaligned = starts(33);
         assert_eq!(unaligned.len(), 8);
@@ -446,25 +460,55 @@ mod tests {
     #[test]
     fn size_and_mode_guards() {
         assert!(restore(&vec![0u8; 31 * 32], 31, 32).is_err());
-        assert!(restore(&vec![0u8; 100], 32, 32).is_err());
-        assert!(restore(&vec![0u8; 42], 6, 7).is_err());
+        assert!(restore(&[0u8; 100], 32, 32).is_err());
+        assert!(restore(&[0u8; 42], 6, 7).is_err());
         let flat = vec![128u8; 32 * 32];
         assert_eq!(restore(&flat, 32, 32).unwrap(), (flat.clone(), 0));
-        assert!(encode_native("in.png", "out.png", 31, 32, None, 2, 0, "bm3d").is_err());
+        assert!(encode_native(NativeJob {
+            path: "in.png",
+            out: "out.png",
+            w: 31,
+            h: 32,
+            timeline: None,
+            scale: 2,
+            fps: 0,
+            preset: "bm3d"
+        })
+        .is_err());
         let short = crate::video::Timeline {
             width: 64,
             height: 64,
             pts: vec![0, 16667],
             tail: 16667,
         };
-        assert!(encode_native("in.mkv", "out.mkv", 64, 64, Some(&short), 2, 0, "bm3d").is_err());
+        assert!(encode_native(NativeJob {
+            path: "in.mkv",
+            out: "out.mkv",
+            w: 64,
+            h: 64,
+            timeline: Some(&short),
+            scale: 2,
+            fps: 0,
+            preset: "bm3d"
+        })
+        .is_err());
         let late = crate::video::Timeline {
             width: 64,
             height: 64,
             pts: vec![3000, 19667, 36333],
             tail: 16667,
         };
-        assert!(encode_native("in.mkv", "out.mkv", 64, 64, Some(&late), 2, 0, "bm3d").is_err());
+        assert!(encode_native(NativeJob {
+            path: "in.mkv",
+            out: "out.mkv",
+            w: 64,
+            h: 64,
+            timeline: Some(&late),
+            scale: 2,
+            fps: 0,
+            preset: "bm3d"
+        })
+        .is_err());
     }
     #[test]
     fn fixture_is_portable_and_deterministic() {
@@ -524,16 +568,16 @@ mod tests {
         let shim = crate::testutil::Shim::new(&[("ffmpeg", &script(6144))]);
         let base = shim.path().join("in.png");
         let out = shim.path().join("out.png");
-        let error = encode_native(
-            base.to_str().unwrap(),
-            out.to_str().unwrap(),
-            32,
-            32,
-            None,
-            2,
-            0,
-            "bm3d",
-        )
+        let error = encode_native(NativeJob {
+            path: base.to_str().unwrap(),
+            out: out.to_str().unwrap(),
+            w: 32,
+            h: 32,
+            timeline: None,
+            scale: 2,
+            fps: 0,
+            preset: "bm3d",
+        })
         .unwrap_err();
         assert_eq!(
             error.to_string(),
@@ -543,16 +587,16 @@ mod tests {
         let shim = crate::testutil::Shim::new(&[("ffmpeg", &script(3072))]);
         let base = shim.path().join("in.png");
         let out = shim.path().join("out.png");
-        encode_native(
-            base.to_str().unwrap(),
-            out.to_str().unwrap(),
-            32,
-            32,
-            None,
-            2,
-            0,
-            "bm3d",
-        )
+        encode_native(NativeJob {
+            path: base.to_str().unwrap(),
+            out: out.to_str().unwrap(),
+            w: 32,
+            h: 32,
+            timeline: None,
+            scale: 2,
+            fps: 0,
+            preset: "bm3d",
+        })
         .unwrap();
     }
     #[test]
@@ -574,16 +618,16 @@ mod tests {
             pts: vec![0, 28571, 57142],
             tail: 28571,
         };
-        let error = encode_native(
-            base.to_str().unwrap(),
-            out.to_str().unwrap(),
-            32,
-            32,
-            Some(&timeline),
-            1,
-            30,
-            "bm3d",
-        )
+        let error = encode_native(NativeJob {
+            path: base.to_str().unwrap(),
+            out: out.to_str().unwrap(),
+            w: 32,
+            h: 32,
+            timeline: Some(&timeline),
+            scale: 1,
+            fps: 30,
+            preset: "bm3d",
+        })
         .unwrap_err();
         assert_eq!(
             error.to_string(),
@@ -607,16 +651,16 @@ mod tests {
             pts: vec![0, 16667, 33333],
             tail: 16667,
         };
-        encode_native(
-            base.to_str().unwrap(),
-            out.to_str().unwrap(),
-            32,
-            32,
-            Some(&timeline),
-            2,
-            60,
-            "blind",
-        )
+        encode_native(NativeJob {
+            path: base.to_str().unwrap(),
+            out: out.to_str().unwrap(),
+            w: 32,
+            h: 32,
+            timeline: Some(&timeline),
+            scale: 2,
+            fps: 60,
+            preset: "blind",
+        })
         .unwrap();
     }
 }

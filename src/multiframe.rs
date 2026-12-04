@@ -332,8 +332,8 @@ fn local_with_base(a: &Rgb, ns: &[&Rgb], patch: bool, mut out: Rgb) -> (Rgb, [u6
                         if patch && !patch_ok(a, b, nx, ny, s) {
                             continue;
                         }
-                        for c in 0..3 {
-                            sum[c] += b.at(nx, ny, c);
+                        for (c, v) in sum.iter_mut().enumerate() {
+                            *v += b.at(nx, ny, c);
                         }
                         count += 1;
                     }
@@ -883,11 +883,7 @@ mod tests {
         let mut nb = Rgb::new(96, 80);
         for y in 0..nb.h {
             for x in 0..nb.w {
-                let (dx, dy) = if x < 67 && y < 45 {
-                    (-2, 2)
-                } else {
-                    (-1, 1)
-                };
+                let (dx, dy) = if x < 67 && y < 45 { (-2, 2) } else { (-1, 1) };
                 let mut v = truth(2 * x + dx, 2 * y + dy);
                 if (30..46).contains(&x) && (26..42).contains(&y) {
                     v += 40

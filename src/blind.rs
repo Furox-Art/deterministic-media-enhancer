@@ -306,17 +306,21 @@ fn est_axis_rejects_non_monotone_weak_and_ambiguous_profiles() {
         img
     };
     // A monotonicity break inside an otherwise accepted profile continues early.
-    let dip: Vec<u8> = [40u8, 40, 40, 40, 90, 60, 120, 160, 160, 160, 160, 160, 160, 160, 160, 160]
-        .to_vec();
+    let dip: Vec<u8> = [
+        40u8, 40, 40, 40, 90, 60, 120, 160, 160, 160, 160, 160, 160, 160, 160, 160,
+    ]
+    .to_vec();
     assert_eq!(est_axis(&rows(&dip, 8), 16, 8, true), None);
     // A profile with no plausible step model (best score above the cap) is skipped.
-    let weak: Vec<u8> =
-        [40u8, 40, 40, 40, 40, 40, 100, 120, 160, 160, 160, 160, 160, 160, 160, 160].to_vec();
+    let weak: Vec<u8> = [
+        40u8, 40, 40, 40, 40, 40, 100, 120, 160, 160, 160, 160, 160, 160, 160, 160,
+    ]
+    .to_vec();
     assert_eq!(est_axis(&rows(&weak, 8), 16, 8, true), None);
     // A consistent but noisy step model (best score above 40 per patch)
     // trips the quality cap after ranking.
     let mut profile = vec![40u8, 40, 40, 43, 43, 44, 164, 164, 164, 164, 163, 161, 160];
-    profile.extend(std::iter::repeat(160).take(27));
+    profile.extend(std::iter::repeat_n(160, 27));
     assert_eq!(est_axis(&rows(&profile, 40), 40, 40, true), None);
 }
 

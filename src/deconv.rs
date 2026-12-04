@@ -149,10 +149,12 @@ mod tests {
     #[test]
     fn box_kernel_and_guards() {
         assert!(restore(&[], 10, 10, true).is_err());
-        assert!(restore(&vec![0u8; 42], 6, 7, false).is_err());
+        assert!(restore(&[0u8; 42], 6, 7, false).is_err());
         let w = 64;
         let h = 64;
-        let edge: Vec<u8> = (0..w * h).map(|i| if i % w < 32 { 60 } else { 180 }).collect();
+        let edge: Vec<u8> = (0..w * h)
+            .map(|i| if i % w < 32 { 60 } else { 180 })
+            .collect();
         let a = restore(&edge, w, h, false).unwrap();
         assert_eq!(a, restore(&edge, w, h, false).unwrap());
         assert!(a.0.iter().zip(&edge).all(|(&x, &y)| x.abs_diff(y) <= 24));
