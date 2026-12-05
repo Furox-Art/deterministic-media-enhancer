@@ -1,0 +1,159 @@
+name: Bug report
+description: The engine or the wrapper did something that contradicts README.md, SKILL.md or references/commands.md
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project documents its own limits, so the most useful report shows the
+        documented behaviour and the real behaviour side by side. If the problem
+        is a security vulnerability rather than a defect, do not file it here —
+        use the private advisory route in SECURITY.md.
+
+  - type: textarea
+    id: expected-vs-actual
+    attributes:
+      label: What happened, and what the documentation says should happen
+      description: Quote the exact error, JSON field or unexpected output, and name the file and section that says otherwise.
+      placeholder: |
+        `python3 scripts/agent.py enhance --input in.png --output out.png --preset bm3d-soft`
+        printed `"status": "ok"` and wrote out.png, but README.md says an
+        automatic non-baseline image output must also carry a consistent
+        luma/fallback report, and the report was missing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: The smallest input and the fewest options that show it. A synthetic fixture is far more useful than a description of your real media.
+      placeholder: |
+        1. generate a 64x64 8-bit PNG (or use a file the tests already build)
+        2. `bash scripts/build.sh`
+        3. `python3 scripts/agent.py enhance --input tiny.png --output tiny-out.png --scale 2 --preset auto`
+        4. observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: commands
+    attributes:
+      label: Exact commands and output
+      description: Include the JSON the wrapper printed and the exit code, not only stdout. `echo $?` is usually the part that matters.
+      render: shell
+    validations:
+      required: true
+
+  - type: dropdown
+    id: entry-point
+    attributes:
+      label: Which entry point
+      multiple: true
+      options:
+        - "python3 scripts/agent.py (repository checkout or skill)"
+        - "dme launcher from the PyPI package"
+        - "dme launcher from the npm package"
+        - "build/skill/dme native engine, invoked directly"
+        - "scripts/repro.py (portable reproducibility)"
+        - "scripts/corpus.py or scripts/reference_benchmark.py (benchmarks)"
+        - "scripts/package.py or scripts/test_packages.py (packaging)"
+        - "Test suite (bash scripts/build.sh, scripts/test.py, tests/)"
+        - "Not sure"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: command
+    attributes:
+      label: Which command
+      options:
+        - doctor
+        - analyze
+        - enhance
+        - verify-repeat
+        - batch
+        - "None of these (engine, packaging or tests)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: preset
+    attributes:
+      label: Preset
+      description: "`analyze` takes only --input and --scale, so leave this as Not applicable for analyze, doctor or packaging problems."
+      options:
+        - auto
+        - clean
+        - detail
+        - resize
+        - restore
+        - denoise
+        - regional
+        - deblur
+        - wavelet
+        - patch
+        - bm3d
+        - bm3d-soft
+        - blind
+        - motion-deblur
+        - temporal
+        - stabilize
+        - multiframe
+        - multiframe-local
+        - multiframe-gpu
+        - precision
+        - hdr10
+        - Not applicable
+    validations:
+      required: true
+
+  - type: dropdown
+    id: media
+    attributes:
+      label: Input kind
+      options:
+        - "Still image (PNG, JPEG, BMP, TIFF, WebP)"
+        - "Video (MP4, MKV, MOV, AVI, WebM)"
+        - "Batch manifest (JSON)"
+        - "No media input (doctor, packaging, tests, tooling)"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version and where it came from
+      description: PyPI or npm version, or the commit of your checkout.
+      placeholder: "1.0.0rc6 from PyPI, or main at 1fe5815"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, Rust, Python and FFmpeg/FFprobe versions, and Node if you used the npm launcher.
+      placeholder: "Ubuntu 24.04, rustc 1.x, Python 3.12, FFmpeg 6.1.1"
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`python3 scripts/agent.py doctor` output"
+      description: The capability and health report. It is the first thing asked for when triaging.
+      render: json
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the open and closed issues for this already.
+          required: true
+        - label: I read SECURITY.md and this is a defect, not a vulnerability.
+          required: true
+        - label: I only included media I am authorised to share, and I removed private paths and credentials.
+          required: true

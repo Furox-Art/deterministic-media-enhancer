@@ -1,0 +1,57 @@
+# Version updates are disabled on purpose: every entry below sets
+# open-pull-requests-limit: 0, so Dependabot opens no pull requests.
+version: 2
+updates:
+  # Every workflow pins actions to an immutable 40-hex commit SHA, so a moved
+  # tag cannot silently change what CI executes.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"
+    groups:
+      # The CodeQL action steps must all run the same version; mixing them
+      # fails with "Loaded a configuration file for version 'X', but running
+      # version 'Y'". Keep them in one Dependabot group.
+      codeql:
+        patterns:
+          - "github/codeql-action*"
+      routine-actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "github/codeql-action*"
+        update-types:
+          - minor
+          - patch
+
+  # The Rust engine: /Cargo.toml and /Cargo.lock. The lockfile contains only
+  # this package, so there is currently nothing to update.
+  - package-ecosystem: "cargo"
+    directory: "/"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"
+
+  # The Python launcher package: /packaging/python/pyproject.toml and setup.py.
+  - package-ecosystem: "pip"
+    directory: "/packaging/python"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"
+
+  # The npm launcher package: /packaging/npm/package.json.
+  - package-ecosystem: "npm"
+    directory: "/packaging/npm"
+    open-pull-requests-limit: 0
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"

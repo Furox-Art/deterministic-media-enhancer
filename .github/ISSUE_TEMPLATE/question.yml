@@ -1,0 +1,61 @@
+name: Question
+description: How to use, configure or interpret the engine, the wrapper or the packaged launcher
+title: ""
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For behaviour that contradicts README.md, SKILL.md or
+        references/commands.md, use the bug report template instead — a question
+        that turns out to be a defect is faster to act on as a bug. For a
+        suspected vulnerability, use the private advisory route in SECURITY.md.
+
+  - type: textarea
+    id: question
+    attributes:
+      label: What are you trying to do
+      description: Include the command you ran, the options you chose and what you expected.
+      placeholder: |
+        I want to upscale a 5-frame clip 2x without changing the frame rate,
+        and I do not know whether `multiframe` or `multiframe-local` is the
+        right preset.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: command
+    attributes:
+      label: Which command
+      options:
+        - doctor
+        - analyze
+        - enhance
+        - verify-repeat
+        - batch
+        - "None of these (engine, packaging, tests or tooling)"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version and entry point
+      description: PyPI or npm version, or the commit of your checkout, and how you invoked it.
+      placeholder: "1.0.0rc6 from PyPI, invoked as `dme`"
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      description: The JSON the wrapper printed, or the error. Redact private paths and anything you are not authorised to share.
+      render: json
+
+  - type: textarea
+    id: read
+    attributes:
+      label: What you have already read
+      description: README.md has the limits per preset and per input kind; references/commands.md documents every option and the batch manifest format.
+      placeholder: "README.md sections 'Output integrity and limits' and 'Video processing', references/commands.md"

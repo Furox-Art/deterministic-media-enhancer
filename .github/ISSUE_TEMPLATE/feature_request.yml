@@ -1,0 +1,90 @@
+name: Feature request
+description: Propose a preset, guard, CLI option, packaging change or documentation correction
+title: "[feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read the constraints in CONTRIBUTING.md before proposing. The hard ones
+        are that the engine stays offline with no third-party Rust crates, the
+        wrapper stays standard library only, existing outputs are never
+        overwritten, and a failed job must never be reported as a success. A
+        proposal that cannot survive those will be declined, so say which
+        constraint your idea respects.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What cannot be done today
+      description: Describe the situation, not the solution. What restoration or verification decision can you not currently make?
+      placeholder: |
+        I cannot keep 16-bit depth through `bm3d`, because the preset converts
+        to 8-bit YUV 4:4:4; `precision` is the explicit native-depth path for
+        supported stills and planar video.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change
+      description: The interface you have in mind — a new preset, a CLI flag, a report field, a guard.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Rust engine (src/)
+        - Agent wrapper (scripts/agent.py)
+        - Preset or filter behaviour
+        - Verification, guards or reports
+        - Batch handling
+        - Optional CUDA helper (gpu/cubic.cu, scripts/build-gpu.sh)
+        - Packaging (packaging/python, packaging/npm)
+        - CI or release workflow
+        - Documentation accuracy (README.md, SKILL.md, references/)
+        - Performance
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Which constraints this keeps
+      description: Tick what your change preserves. If none apply, explain why the property still holds.
+      options:
+        - label: The change adds no third-party Rust crate; `Cargo.lock` stays a single package and `--locked --offline` builds still work.
+        - label: The change adds no network access, telemetry or automatic software installation.
+        - label: The native filtering kernel stays free of floating-point operations and learned models.
+        - label: The change never overwrites an existing output file.
+        - label: The change does not weaken an existing guard (decoded dimensions, video timeline, hashes or report validation).
+        - label: A failed job still exits non-zero and publishes nothing.
+        - label: "The wrapper `scripts/agent.py` stays standard library only."
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Including an existing preset or flag that already covers part of it.
+    validations:
+      required: false
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Measurements, if you have any
+      description: This project documents negative results as carefully as improvements. State what you measured, on what input, and what you did not measure.
+    validations:
+      required: false
+
+  - type: textarea
+    id: contribution
+    attributes:
+      label: Willing to implement it
+      description: Every new issue is labelled `help wanted` and `good first issue` by a workflow, and pull requests in this repository are opened by humans.
+    validations:
+      required: false
