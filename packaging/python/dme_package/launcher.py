@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 SKILL = Path(__file__).resolve().parent / "skill"
-VERSION = "1.0.0-rc6"
+VERSION = "1.0.0-rc7"
 
 def fingerprint(path):
     h = hashlib.sha256()
