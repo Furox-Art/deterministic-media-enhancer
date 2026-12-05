@@ -17,7 +17,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ENGINE = ROOT / "build" / "skill" / "dme"
-EXPECTED_ENGINE = "DME 1.0.0-rc6"
+EXPECTED_ENGINE = "DME 1.0.0-rc7"
 FFMPEG_LOG = re.compile(r"^\[[^\]\r\n]+ @ 0x[0-9a-fA-F]+\]")
 PRESETS = ("auto", "clean", "detail", "resize", "precision", "hdr10", "restore", "denoise",
            "regional", "deblur", "wavelet", "patch", "bm3d", "bm3d-soft", "blind", "motion-deblur", "temporal", "stabilize", "multiframe", "multiframe-local", "multiframe-gpu")

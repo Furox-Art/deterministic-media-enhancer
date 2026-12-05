@@ -11,8 +11,9 @@ out of scope.
 
 | Version | Supported | Notes |
 | --- | --- | --- |
-| `1.0.0rc6` on PyPI | Yes | Current release, uploaded 2026-12-03. Matches the `v1.0.0-rc6` tag and `packaging/python/pyproject.toml`. |
-| `1.0.0-rc.6` on npm | Yes | Current release, uploaded 2026-12-03. The npm `latest`, `next` and `rc` dist-tags all point at it. |
+| `1.0.0rc7` on PyPI | Yes | Current release. Matches the `v1.0.0-rc7` tag and `packaging/python/pyproject.toml`. |
+| `1.0.0-rc.7` on npm | Yes | Current release. The npm `rc` dist-tag points at it; `latest` and `next` still point at `1.0.0-rc.6`. |
+| `1.0.0rc6` on PyPI, `1.0.0-rc.6` on npm | Yes | Previous release, uploaded 2026-12-03. Identical engine and packaging; superseded by rc7. |
 | `1.0.0rc5` on PyPI, `1.0.0-rc.5` on npm | No | README.md records that these artifacts are launcher-only and that their commands fail. Do not install them. |
 | `0.0.0-stage` on npm | No | Present on the registry, but no manifest, tag or README section in this repository refers to it. |
 | Source on `main` | Yes | Fixes land on `main`. `.github/workflows/release.yml` only publishes a `v*` tag that is an ancestor of `main`. |
@@ -102,18 +103,18 @@ can be checked, and they prove different things:
 
 | Check | What it shows |
 | --- | --- |
-| Digest (`npm view deterministic-media-enhancer@1.0.0-rc.6 dist.integrity`; PyPI `digests.sha256`) | The bytes you received are the bytes that were published. Integrity only. |
+| Digest (`npm view deterministic-media-enhancer@1.0.0-rc.7 dist.integrity`; PyPI `digests.sha256`) | The bytes you received are the bytes that were published. Integrity only. |
 | Registry attestation | A CI run of this repository's `release.yml` published the artifact. |
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' \
-  https://registry.npmjs.org/-/npm/v1/attestations/deterministic-media-enhancer@1.0.0-rc.6
+  https://registry.npmjs.org/-/npm/v1/attestations/deterministic-media-enhancer@1.0.0-rc.7
 curl -s -o /dev/null -w '%{http_code}\n' \
-  https://pypi.org/integrity/deterministic-media-enhancer/1.0.0rc6/deterministic_media_enhancer-1.0.0rc6-py3-none-any.whl/provenance
+  https://pypi.org/integrity/deterministic-media-enhancer/1.0.0rc7/deterministic_media_enhancer-1.0.0rc7-py3-none-any.whl/provenance
 ```
 
 Both return `200` for the current release. The npm endpoint serves a publish
-attestation and a SLSA provenance statement bound to `refs/tags/v1.0.0-rc6` and
+attestation and a SLSA provenance statement bound to `refs/tags/v1.0.0-rc7` and
 `.github/workflows/release.yml`; the PyPI endpoint serves a PEP 740 attestation
 whose publisher is recorded as GitHub, repository
 `Furox-Art/deterministic-media-enhancer`, workflow `release.yml`, environment

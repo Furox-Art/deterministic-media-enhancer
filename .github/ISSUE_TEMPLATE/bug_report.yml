@@ -126,7 +126,7 @@ body:
     attributes:
       label: Version and where it came from
       description: PyPI or npm version, or the commit of your checkout.
-      placeholder: "1.0.0rc6 from PyPI, or main at 1fe5815"
+      placeholder: "1.0.0rc7 from PyPI, or main at 1fe5815"
     validations:
       required: true
 
