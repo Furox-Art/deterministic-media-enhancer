@@ -100,6 +100,10 @@ pub fn compare(a: &Frame, b: &Frame, m: &Metrics) -> Result<Comparison> {
     if a.w != b.w || a.h != b.h || a.pixels.len() != b.pixels.len() || a.pixels.is_empty() {
         return err("Sample dimensions differ");
     }
+    if a.w.checked_mul(a.h) != Some(a.pixels.len()) || b.w.checked_mul(b.h) != Some(b.pixels.len())
+    {
+        return err("Frame pixel length does not match dimensions");
+    }
     let (mut diff, mut fa, mut fb, mut nf, mut ea, mut eb, mut ne, mut clip) =
         (0i64, 0, 0, 0, 0, 0, 0, 0);
     for (&x, &y) in a.pixels.iter().zip(&b.pixels) {
@@ -302,6 +306,21 @@ mod tests {
             }
         }
         Frame { w, h, pixels }
+    }
+    #[test]
+    fn compare_rejects_pixel_length_mismatch() {
+        let a = Frame {
+            w: 10,
+            h: 10,
+            pixels: vec![0; 5],
+        };
+        let b = Frame {
+            w: 10,
+            h: 10,
+            pixels: vec![0; 5],
+        };
+        let m = measure(&frame(10, 10, |_, _| 128));
+        assert!(compare(&a, &b, &m).is_err());
     }
     #[test]
     fn metrics() {

@@ -104,6 +104,9 @@ pub fn interpolate(t: &Timeline, fps: i64, source_rate: &str) -> Result<String> 
     Ok(format!("format=yuv444p,tpad=stop_mode=clone:stop=3,minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bilat:me=epzs:vsbmc=1:scd=fdiff:scd_threshold=10,trim=end_frame={count}"))
 }
 pub fn validate(a: &Timeline, b: &Timeline, scale: usize, fps: i64) -> Result<()> {
+    if a.pts.is_empty() || b.pts.is_empty() {
+        return err("Video timeline has no frames");
+    }
     if a.width.checked_mul(scale) != Some(b.width) || a.height.checked_mul(scale) != Some(b.height)
     {
         return err("Video output dimensions mismatch");
@@ -198,6 +201,9 @@ mod tests {
             tail: 16667,
         };
         validate(&a, &b, 2, 60).unwrap();
+        let empty = Timeline::default();
+        assert!(validate(&empty, &b, 2, 60).is_err());
+        assert!(validate(&a, &empty, 2, 60).is_err());
         let last = b.pts.pop().unwrap();
         assert!(validate(&a, &b, 2, 60).is_err());
         b.pts.push(last);

@@ -68,6 +68,9 @@ fn score(p: &[i32; 13], lo: i32, hi: i32, k: usize) -> i32 {
         .sum()
 }
 fn est_axis(a: &[u8], w: usize, h: usize, hor: bool) -> Option<(usize, u64, u64, usize)> {
+    if w.checked_mul(h) != Some(a.len()) {
+        return None;
+    }
     let (n, m) = if hor { (w, h) } else { (h, w) };
     if n < 13 || m < 8 {
         return None;
@@ -295,6 +298,7 @@ fn blind_api_paths() {
     assert_eq!(est_axis(&[], 12, 32, true), None);
     assert_eq!(est_axis(&[], 32, 7, true), None);
     assert_eq!(est_axis(&[], 32, 12, false), None);
+    assert_eq!(est_axis(&[0u8; 200], 32, 32, true), None);
 }
 #[test]
 fn est_axis_rejects_non_monotone_weak_and_ambiguous_profiles() {

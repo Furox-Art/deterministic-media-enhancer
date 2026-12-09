@@ -32,7 +32,9 @@ fn metadata(path: &str) -> Result<Tags> {
     Ok(tags)
 }
 fn format(tags: &Tags, image: bool) -> Result<String> {
-    let f = tags["pix_fmt"].as_str();
+    let Some(f) = tags.get("pix_fmt").map(String::as_str) else {
+        return err("Missing source pixel format");
+    };
     if image {
         return Ok(match f {
             "rgba64be" | "rgba64le" => "rgba64be",
@@ -197,7 +199,7 @@ pub fn encode_precision(path: &str, out: &str, image: bool, scale: usize) -> Res
     c.arg(out);
     run(&mut c)?;
     let after = metadata(out)?;
-    if after["pix_fmt"] != pix {
+    if after.get("pix_fmt").map(String::as_str) != Some(pix.as_str()) {
         return err("Precision pixel format changed");
     }
     for key in KEYS {
@@ -283,6 +285,11 @@ mod tests {
              *out.mkv*) cat <<'DME'\n{output}DME\n  ;;\n  *) cat <<'DME'\n{input}DME\n  ;;\nesac\n"
         );
         crate::testutil::Shim::new(&[("ffprobe", &probe), ("ffmpeg", ffmpeg)])
+    }
+    #[test]
+    fn format_rejects_missing_pix_fmt() {
+        assert!(format(&Tags::new(), false).is_err());
+        assert!(format(&Tags::new(), true).is_err());
     }
     #[cfg(unix)]
     #[test]

@@ -338,9 +338,9 @@ fn local_with_base(a: &Rgb, ns: &[&Rgb], patch: bool, mut out: Rgb) -> (Rgb, [u6
                         count += 1;
                     }
                     if count > 0 {
-                        for c in 0..3 {
+                        for (c, &s) in sum.iter().enumerate() {
                             out.pixels[k + c] =
-                                ((out.pixels[k + c] as i32 + 2 * sum[c] + (1 + 2 * count) / 2)
+                                ((out.pixels[k + c] as i32 + 2 * s + (1 + 2 * count) / 2)
                                     / (1 + 2 * count)) as u8;
                         }
                         phases[phase] += 1;
