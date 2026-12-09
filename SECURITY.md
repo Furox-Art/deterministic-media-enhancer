@@ -13,7 +13,7 @@ out of scope.
 | --- | --- | --- |
 | `1.0.0rc7` on PyPI | Yes | Current release. Matches the `v1.0.0-rc7` tag and `packaging/python/pyproject.toml`. |
 | `1.0.0-rc.7` on npm | Yes | Current release. The npm `rc` dist-tag points at it; `latest` and `next` still point at `1.0.0-rc.6`. |
-| `1.0.0rc6` on PyPI, `1.0.0-rc.6` on npm | Yes | Previous release, uploaded 2026-12-03. Identical engine and packaging; superseded by rc7. |
+| `1.0.0rc6` on PyPI, `1.0.0-rc.6` on npm | Yes | Previous release, uploaded 2026-12-03. Superseded by rc7; the rc6-to-rc7 range also contains engine, tooling and CI changes, not only version strings. |
 | `1.0.0rc5` on PyPI, `1.0.0-rc.5` on npm | No | README.md records that these artifacts are launcher-only and that their commands fail. Do not install them. |
 | `0.0.0-stage` on npm | No | Present on the registry, but no manifest, tag or README section in this repository refers to it. |
 | Source on `main` | Yes | Fixes land on `main`. `.github/workflows/release.yml` only publishes a `v*` tag that is an ancestor of `main`. |

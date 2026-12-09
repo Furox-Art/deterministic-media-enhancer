@@ -2,15 +2,15 @@
 
 [![CI](https://github.com/Furox-Art/deterministic-media-enhancer/actions/workflows/ci.yml/badge.svg)](https://github.com/Furox-Art/deterministic-media-enhancer/actions/workflows/ci.yml)
 
-An AI agent skill for local, offline image and video enhancement without trained models, cloud services, telemetry or usage fees. No desktop application or GUI. Start with [SKILL.md](SKILL.md).
+An AI agent skill for local, offline image and video enhancement without trained models, cloud services, telemetry or usage fees. No desktop application or GUI. Start with [SKILL.md](https://github.com/Furox-Art/deterministic-media-enhancer/blob/main/SKILL.md).
 
-## v1.0.0-rc7 — maintenance release: version bump only
+## v1.0.0-rc7 — version bump plus engine, tooling and CI changes since rc6
 
-rc7 is a maintenance release with no engine, behaviour or packaging changes: the Rust source tree, SKILL.md, scripts, tests and references are identical to rc6, and the only differences are the version strings in `Cargo.toml`, `Cargo.lock`, `packaging/python/pyproject.toml`, `packaging/npm/package.json`, `packaging/python/dme_package/launcher.py` and `scripts/agent.py`. It exists so that both registries publish a new artifact and refresh their package-level metadata. `.github/workflows/release.yml` publishes prereleases with `npm publish --tag rc`, so the npm `rc` dist-tag moves to 1.0.0-rc.7 while `latest` and `next` stay at 1.0.0-rc.6; pin the version explicitly to install rc7. The quality measurements below (recorded with the rc5 engine) still apply.
+rc7 is 14 commits and 30 files ahead of rc6 (`v1.0.0-rc6...v1.0.0-rc7`): the version strings in `Cargo.toml`, `Cargo.lock`, `packaging/python/pyproject.toml`, `packaging/npm/package.json`, `packaging/python/dme_package/launcher.py` and `scripts/agent.py` (`EXPECTED_ENGINE`, which the release workflow does not check), plus FPS/preflight behaviour changes in the engine and agent wrapper, formatting/clippy refactors, tests, CI/CodeQL updates and new `CONTRIBUTING.md`/`SECURITY.md`/`CODE_OF_CONDUCT.md` files. The release workflow enforces lockstep across the tag, `Cargo.toml`, `packaging/python/pyproject.toml`, `packaging/npm/package.json` and the launcher `VERSION`; `Cargo.lock` follows `Cargo.toml` through Cargo. It exists so that both registries publish a new artifact and refresh their package-level metadata. `.github/workflows/release.yml` publishes prereleases with `npm publish --tag rc`, so the npm `rc` dist-tag moves to 1.0.0-rc.7 while `latest` and `next` stay at 1.0.0-rc.6; pin the version explicitly to install rc7. The workflow publishes to PyPI and npm; it does not create the GitHub Release, so the `v1.0.0-rc7` release page carries no assets. The quality measurements below were recorded with the rc5 engine and are historical records, not measurements of rc7.
 
 ## v1.0.0-rc6 — package fix: registry artifacts now bundle the full skill
 
-The 1.0.0rc5 registry artifacts were launcher-only and their commands failed (see the packaging section below). rc6 fixes packaging: both the wheel and the npm tarball now bundle the Rust source tree, SKILL.md, scripts, tests and reference documentation, staging is enforced by fail-closed `prepack`/`setup.py` guards, and the new `.github/workflows/release.yml` runs the offline end-to-end package tests and publishes the tested archives to PyPI and npm via OIDC Trusted Publishing. The engine is unchanged from v1.0.0-rc5, so the quality measurements below (recorded with the rc5 engine) still apply.
+The 1.0.0rc5 registry artifacts were launcher-only and their commands failed (see the packaging section below). rc6 fixes packaging: both the wheel and the npm tarball now bundle the Rust source tree, SKILL.md, scripts, tests and reference documentation, staging is enforced by fail-closed `prepack`/`setup.py` guards, and the new `.github/workflows/release.yml` runs the offline end-to-end package tests and publishes the tested archives to PyPI and npm via OIDC Trusted Publishing. Between the rc5 `gitHead` published to npm and rc6 there are 12 further commits touching the engine sources (including `src/video.rs`, `src/bm3d.rs` and `src/hdr.rs`), so the quality measurements below, recorded with the rc5 engine, are historical records rather than rc6 measurements.
 
 ## v1.0.0-rc5 — conservative denoising, BT.709 handling and package distributions
 
@@ -22,6 +22,8 @@ The Rust CLI uses FFmpeg CPU filters and has no third-party Rust crate dependenc
 | clean | Spatial denoising, scaling, unsharp |
 | detail | Scaling and unsharp |
 | resize | Lanczos scaling only |
+| precision | Native pixel-format resize at 16-bit still or 10/12/16-bit planar depth to FFV1 MKV (original FPS only; stills and video) |
+| hdr10 | Limited-range BT.2020/PQ 10-bit planar video to lossless HEVC MKV (video only) |
 | restore | Deblocking, fixed-offset debanding, denoising, scaling, unsharp |
 | denoise | Non-local means denoising and scaling |
 | regional | Threshold-based local smoothing, stronger in flat regions |
@@ -30,9 +32,13 @@ The Rust CLI uses FFmpeg CPU filters and has no third-party Rust crate dependenc
 | patch | Experimental single-patch transform denoising (FFmpeg BM3D basic, group=1) |
 | bm3d | Native two-stage block matching, integer collaborative transform and Wiener estimate |
 | bm3d-soft | Half-strength native BM3D blend for reduced texture loss |
+| blind | Conservative step-edge PSF identification deconvolution (8-bit luma) |
+| motion-deblur | Projected step-edge fitting over twelve uniform motion PSFs (8-bit luma) |
 | temporal | Five-frame adaptive temporal denoising (video only) |
 | stabilize | Block-motion stabilization (video only) |
 | multiframe | Half-pixel global registration and conservative 2x sample fusion (video only) |
+| multiframe-local | Local 16x16 half-pixel registration with patch rejection, 2x fusion (video only) |
+| multiframe-gpu | Local multiframe fusion with CUDA-offloaded registration and blending (video only) |
 
 ## Visual examples
 
@@ -40,7 +46,7 @@ All comparison panels below were generated offline on CPU by `dme` (`v1.0.0-rc5`
 
 ### 1. Native integer BM3D denoising (Public-domain *Ascent*, 256×256, Gaussian σ = 12)
 
-![Native BM3D denoising comparison on public-domain Ascent](assets/comparisons/denoising-ascent.png)
+![Native BM3D denoising comparison on public-domain Ascent](https://raw.githubusercontent.com/Furox-Art/deterministic-media-enhancer/main/assets/comparisons/denoising-ascent.png)
 
 - `clean` (`hqdn3d`) over-smooths edges and drops PSNR (`26.61 -> 24.02 dB`).
 - `bm3d-soft` (50% blend) removes noise while preserving fine texture (`29.40 dB`, SSIM `0.8193`).
@@ -48,14 +54,14 @@ All comparison panels below were generated offline on CPU by `dme` (`v1.0.0-rc5`
 
 ### 2. 2× multi-frame sub-pixel fusion (CC0 Coastline, 256×256 → 512×512)
 
-![2x multiframe super-resolution comparison on CC0 coastline](assets/comparisons/multiframe-superres.png)
+![2x multiframe super-resolution comparison on CC0 coastline](https://raw.githubusercontent.com/Furox-Art/deterministic-media-enhancer/main/assets/comparisons/multiframe-superres.png)
 
 - On a 5-frame point-sampled burst with sub-pixel offsets, `multiframe` (`30.94 dB`) and `multiframe-local` (`31.26 dB`, SSIM `0.9545`) recover crisp rock edges over single-frame Lanczos (`26.80 dB`, **+4.46 dB**).
-- **Scope note:** On area-downsampled real video excerpts without point-sampled phase shifts, `multiframe-local` remained worse than Lanczos across all six test clips (see [references/validation-rc4.md](references/validation-rc4.md) and [references/validation-rc5.md](references/validation-rc5.md)), so it stays opt-in.
+- **Scope note:** On area-downsampled real video excerpts without point-sampled phase shifts, `multiframe-local` remained worse than Lanczos across all six test clips (see [references/validation-rc4.md](https://github.com/Furox-Art/deterministic-media-enhancer/blob/main/references/validation-rc4.md) and [references/validation-rc5.md](https://github.com/Furox-Art/deterministic-media-enhancer/blob/main/references/validation-rc5.md)), so it stays opt-in.
 
 ### 3. Blind step-edge motion deconvolution (256×256, 7-tap horizontal PSF)
 
-![Blind motion deconvolution comparison](assets/comparisons/deblur-blind.png)
+![Blind motion deconvolution comparison](https://raw.githubusercontent.com/Furox-Art/deterministic-media-enhancer/main/assets/comparisons/deblur-blind.png)
 
 - `deblur` (fixed binomial inverse) assumes a mismatched blur kernel and introduces edge ringing (`18.83 dB`).
 - `blind` automatically identifies the 7-tap axial PSF and applies 8 bounded projected Landweber iterations (`19.17 -> 20.60 dB`, SSIM `0.7263`) while abstaining on ambiguous inputs.
@@ -109,7 +115,7 @@ build/skill/dme --synthetic-benchmark 1000
 
 ## Install the agent skill from a package
 
-The published 1.0.0rc5 artifacts are launcher-only and broken: the PyPI wheel ships `dme_package/launcher.py` plus package metadata, and the npm tarball ships only `bin/dme.cjs` and `package.json`. Neither artifact bundles the Rust source tree, SKILL.md, tests or reference documentation, so the packaged commands fail (`Packaged skill source missing` from the PyPI launcher; the npm wrapper shells out to a `dme_package/launcher.py` that is not in the tarball). 1.0.0rc6 fixes this: both registries now serve 1.0.0rc7, which bundles the launcher, Rust source, SKILL.md, scripts, tests and references in every artifact (staged by `python3 scripts/package.py` behind fail-closed `prepack`/`setup.py` guards), published by `.github/workflows/release.yml` on the `v*` tag. Do not install the older 1.0.0rc5 artifacts. The engine always ships from source as well — clone the repository and run `bash scripts/build.sh` (see the build-on-Linux section below). The Rust crate is not published on crates.io (`publish = false` in `Cargo.toml`); `cargo install` is not supported. The packages do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
+The published 1.0.0rc5 artifacts are launcher-only and broken: the PyPI wheel ships `dme_package/launcher.py` plus package metadata, and the npm tarball ships only `bin/dme.cjs` and `package.json`. Neither artifact bundles the Rust source tree, SKILL.md, tests or reference documentation, so the packaged commands fail (`Packaged skill source missing` from the PyPI launcher; the npm wrapper shells out to a `dme_package/launcher.py` that is not in the tarball). 1.0.0rc6 fixes this: both registries now serve 1.0.0rc7, which bundles the launcher, Rust source, SKILL.md, scripts (except `package.py` and `test_packages.py` themselves), tests and references in every artifact (staged by `python3 scripts/package.py`; the npm `prepack` and Python `setup.py` guards reject unstaged raw `packaging/` trees, while the release path stages first and packs with `npm pack --ignore-scripts`), published by `.github/workflows/release.yml` on the `v*` tag. Do not install the older 1.0.0rc5 artifacts. The engine always ships from source as well — clone the repository and run `bash scripts/build.sh` (see the build-on-Linux section below). The Rust crate is not published on crates.io (`publish = false` in `Cargo.toml`); `cargo install` is not supported. The packages do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
 
 Published registry packages (release candidate; the npm `rc` dist-tag points at 1.0.0-rc.7, while `latest` and `next` still point at 1.0.0-rc.6 because the release workflow publishes prereleases with `--tag rc`, so pin the version to install rc7):
 
@@ -140,11 +146,11 @@ python3 scripts/agent.py doctor
 
 Use only one global dme launcher at a time, or isolate each package installation. `dme build` explicitly compiles and runs the tests offline, then installs the verified engine in a source-hash-specific user cache under XDG_CACHE_HOME (default ~/.cache). Optional `dme build --gpu` requires a locally available CUDA compiler/runtime. `dme skill-path` prints the directory containing SKILL.md. For local release artifacts use pip install with the wheel path or npm install with the tgz path. No registry connection is required for enhancement or engine build.
 
-Maintainers: `python3 scripts/package.py --output build/packages` creates a wheel, Python source archive and npm tarball using existing build/setuptools/wheel/npm; checksums are recorded. Packaging from the raw `packaging/` directories fails closed: the npm `prepack` guard and the Python `setup.py` guard reject artifacts that were not staged by this script. `python3 scripts/test_packages.py build/packages/dist` (or `--npm-only`) installs the artifacts into isolated temporary locations and tests them without registry access; the release workflow runs exactly this before publishing. See references/validation-rc5.md for measured quality (engine unchanged in rc6 and rc7).
+Maintainers: `python3 scripts/package.py --output build/packages` creates a wheel, Python source archive and npm tarball using existing build/setuptools/wheel/npm; checksums are recorded. Packaging from the raw `packaging/` directories fails closed: the npm `prepack` guard and the Python `setup.py` guard reject artifacts that were not staged by this script. `python3 scripts/test_packages.py build/packages/dist` (or `--npm-only`) installs the artifacts into isolated temporary locations and tests them without registry access; the release workflow runs exactly this before publishing. See [references/validation-rc5.md](https://github.com/Furox-Art/deterministic-media-enhancer/blob/main/references/validation-rc5.md) for measured quality (recorded with the rc5 engine; the engine changed between rc5 and rc7, see the release notes above).
 
 ## Build on Linux
 
-Dependencies: Rust 1.85+ with Cargo (including the platform linker; CI runs the current stable toolchain, rustc 1.100.1), Python 3, FFmpeg and FFprobe (with libx264 and libx265). A C++ compiler, CMake, Qt, Python package downloads and Rust crate downloads are not required. Build with bash scripts/build.sh; it checks existing local dependencies, builds offline with the lockfile, runs unit and integration tests, and installs the verified native engine at build/skill/dme.
+Dependencies: Rust 1.85+ with Cargo (including the platform linker; CI runs the current stable toolchain, unpinned in `ci.yml` — rustc 1.100.1 in the 2026-12-05 run), Python 3.10+, FFmpeg and FFprobe (with libx264 and libx265). A C++ compiler, CMake, Qt, Python package downloads and Rust crate downloads are not required. Build with bash scripts/build.sh; it checks existing local dependencies, builds offline with the lockfile, runs unit and integration tests, and installs the verified native engine at build/skill/dme.
 
 CI (`.github/workflows/ci.yml`) runs three jobs on Ubuntu: `lint` (`cargo fmt --all -- --check` and `cargo clippy --all-targets --locked --offline -- -D warnings`), `test` (offline build, `cargo test`, the twelve integration suites in `scripts/test.py` and a synthetic-benchmark smoke check), and `coverage` (an instrumented build whose exported lcov report must show every line of `src/*.rs` and `tests/cli.rs` executed at least once, with no ignored test). `.github/workflows/codeql.yml` adds CodeQL code scanning for the Rust and Python sources.
 
@@ -239,4 +245,4 @@ No network access is needed by the application itself for local inputs. Installi
 
 ## License
 
-[MIT](LICENSE).
+[MIT](https://github.com/Furox-Art/deterministic-media-enhancer/blob/main/LICENSE).

@@ -146,7 +146,8 @@ artifacts that were not staged by `scripts/package.py`.
 - Add or extend a test so the coverage gate still passes; do not add an ignored test.
 - If you change a documented number, command, preset or limit, update README.md,
   `SKILL.md` and `references/commands.md` in the same change.
-- If you change the version, update all four version locations listed above.
+- If you change the version, update every version location listed above, the
+  `EXPECTED_ENGINE` string in `scripts/agent.py`, and regenerate `Cargo.lock`.
 - Keep claims to what you measured. This project documents negative results and
   abstentions as carefully as improvements.
 

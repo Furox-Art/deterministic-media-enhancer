@@ -18,6 +18,8 @@ auto: conservative analysis, candidate evaluation and fallback.
 clean: spatial denoising + sharpening.
 detail: controlled sharpening.
 resize: Lanczos only.
+precision: native pixel-format resize at 16-bit still or 10/12/16-bit planar depth to FFV1 MKV (original FPS only; stills and video).
+hdr10: limited-range BT.2020/PQ 10-bit planar video to lossless HEVC MKV (video only).
 restore: deblocking, debanding, denoising and sharpening.
 denoise: non-local means.
 regional: local threshold-based smoothing.
@@ -25,9 +27,14 @@ deblur: approximate fixed-kernel inverse filtering.
 wavelet: three-level wavelet denoising.
 patch: experimental single-patch transform denoising using the BM3D basic estimator (group=1).
 bm3d: native two-stage BM3D-family integer Walsh-Hadamard variant, not the canonical reference implementation. Both require at least 32x32 pixels, convert to 8-bit YUV 4:4:4, operate on luma and may remove real texture. Native bm3d supports at most 2,073,600 source pixels; video must be near-zero-start CFR with at least three frames. JSON reports frames, processed_frames and sigma_sum. Neither is included in auto.
+bm3d-soft: half-strength native BM3D blend for reduced texture loss.
+blind: conservative step-edge PSF identification deconvolution (8-bit luma; abstains on ambiguous inputs).
+motion-deblur: projected step-edge fitting over twelve uniform motion PSFs (8-bit luma).
 temporal: temporal averaging (video only).
 stabilize: block-motion stabilization (video only).
 multiframe: experimental 2x video fusion; requires original FPS, near-zero-start CFR, at least 3 frames, at most 2073600 input pixels, dimensions >=32x32.
+multiframe-local: local 16x16 half-pixel registration with patch rejection, 2x fusion (video only).
+multiframe-gpu: local multiframe fusion with CUDA-offloaded registration and blending (video only; optional helper).
 
 Scale: 1, 2, 4, 8. FPS: keep, 30, 60, 120 (video only, up-conversion for supported CFR sources). Output: PNG for images; MKV or MP4 for video. Inputs: PNG/JPEG/BMP/TIFF/WebP or MP4/MKV/MOV/AVI/WebM. A supported extension does not guarantee that every variant is decodable. Every external media input is restricted to the demuxer family matching its extension; this is not an OS sandbox. Doctor checks the expected engine version and FFmpeg capabilities.
 
