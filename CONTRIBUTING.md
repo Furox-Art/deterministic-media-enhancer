@@ -9,7 +9,8 @@ review, so a change that breaks one of them will not pass the checks on `main`.
 ## What the repository already enforces
 
 1. **No third-party Rust crates.** `Cargo.lock` contains only this package, and
-   every build in CI runs `--locked --offline`.
+   `scripts/build.sh` and the lint job run Cargo with `--locked --offline`
+   (the coverage job builds and tests without those flags).
 2. **Standard library only in the wrapper.** `scripts/agent.py` declares
    "Standard library only" and the engine and wrapper must keep working with no
    network access and no automatic software installation.

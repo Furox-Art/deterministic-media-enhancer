@@ -16,8 +16,10 @@ out of scope.
 | `1.0.0rc6` on PyPI, `1.0.0-rc.6` on npm | Yes | Previous release, uploaded 2026-12-03. Superseded by rc7; the rc6-to-rc7 range also contains engine, tooling and CI changes, not only version strings. |
 | `1.0.0rc5` on PyPI, `1.0.0-rc.5` on npm | No | README.md records that these artifacts are launcher-only and that their commands fail. Do not install them. |
 | `0.0.0-stage` on npm | No | Present on the registry, but no manifest, tag or README section in this repository refers to it. |
-| Source on `main` | Yes | Fixes land on `main`. `.github/workflows/release.yml` only publishes a `v*` tag that is an ancestor of `main`. |
-| crates.io | Not published | `Cargo.toml` sets `publish = false`, so `cargo install` is not a supported install path. |
+| Source on `main` | Yes | Fixes land on `main`. `.github/workflows/release.yml` publishes on the `v*` tag (or a manual
+workflow dispatch) only when the release commit is an ancestor of `main`. |
+| crates.io | Not published | `Cargo.toml` sets `publish = false`, so there is no crates.io package to
+install with `cargo install`. |
 
 Before publishing, `.github/workflows/release.yml` installs and tests the exact
 archives end to end, and it refuses to run unless the tag, `Cargo.toml`,

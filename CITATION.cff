@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Deterministic Media Enhancer"
+abstract: "Offline Rust/FFmpeg engine for deterministic image and video enhancement without trained models."
+# Keep `version` and `date-released` in lockstep with Cargo.toml at release
+# time (the PyPI and npm spellings differ by registry convention:
+# 1.0.0rc7 and 1.0.0-rc.7 — see README.md).
+version: 1.0.0-rc7
+date-released: "2026-12-05"
+authors:
+  - family-names: "Furox-Art"
+url: "https://github.com/Furox-Art/deterministic-media-enhancer"
+repository-code: "https://github.com/Furox-Art/deterministic-media-enhancer"
+licence: MIT
+preferred-citation:
+  type: software
+  title: "Deterministic Media Enhancer"
+  authors:
+    - family-names: "Furox-Art"
+  year: 2026
+  version: 1.0.0-rc7
+  url: "https://github.com/Furox-Art/deterministic-media-enhancer"

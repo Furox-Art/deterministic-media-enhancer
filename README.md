@@ -6,7 +6,9 @@ An AI agent skill for local, offline image and video enhancement without trained
 
 ## v1.0.0-rc7 — version bump plus engine, tooling and CI changes since rc6
 
-rc7 is 14 commits and 30 files ahead of rc6 (`v1.0.0-rc6...v1.0.0-rc7`): the version strings in `Cargo.toml`, `Cargo.lock`, `packaging/python/pyproject.toml`, `packaging/npm/package.json`, `packaging/python/dme_package/launcher.py` and `scripts/agent.py` (`EXPECTED_ENGINE`, which the release workflow does not check), plus FPS/preflight behaviour changes in the engine and agent wrapper, formatting/clippy refactors, tests, CI/CodeQL updates and new `CONTRIBUTING.md`/`SECURITY.md`/`CODE_OF_CONDUCT.md` files. The release workflow enforces lockstep across the tag, `Cargo.toml`, `packaging/python/pyproject.toml`, `packaging/npm/package.json` and the launcher `VERSION`; `Cargo.lock` follows `Cargo.toml` through Cargo. It exists so that both registries publish a new artifact and refresh their package-level metadata. `.github/workflows/release.yml` publishes prereleases with `npm publish --tag rc`, so the npm `rc` dist-tag moves to 1.0.0-rc.7 while `latest` and `next` stay at 1.0.0-rc.6; pin the version explicitly to install rc7. The workflow publishes to PyPI and npm; it does not create the GitHub Release, so the `v1.0.0-rc7` release page carries no assets. The quality measurements below were recorded with the rc5 engine and are historical records, not measurements of rc7.
+rc7 is 14 commits and 30 files ahead of rc6 (`v1.0.0-rc6...v1.0.0-rc7`): the version strings in `Cargo.toml`, `Cargo.lock`, `packaging/python/pyproject.toml`, `packaging/npm/package.json`, `packaging/python/dme_package/launcher.py` and `scripts/agent.py` (`EXPECTED_ENGINE`, which the release workflow does not check), plus FPS/preflight behaviour changes in the engine and agent wrapper, formatting/clippy refactors, tests, CI/CodeQL updates and new `CONTRIBUTING.md`/`SECURITY.md`/`CODE_OF_CONDUCT.md` files. The release workflow enforces lockstep across the tag, `Cargo.toml`, `packaging/python/pyproject.toml`, `packaging/npm/package.json` and the launcher `VERSION`; `Cargo.lock` follows `Cargo.toml` through Cargo. It exists so that both registries publish a new artifact and refresh their package-level metadata. `.github/workflows/release.yml` publishes prereleases with `npm publish --tag rc`, so the npm `rc` dist-tag moves to 1.0.0-rc.7 while `latest` and `next` stay at 1.0.0-rc.6; pin the version explicitly to install rc7. The workflow publishes to PyPI and npm; it does not create the GitHub Release, so the `v1.0.0-rc7` release page carries no assets. The quality measurements below were recorded with the rc5 engine and are historical records, not measurements of rc7. Fixes may land on `main`
+ahead of the tagged rc7; builds from `main` still report the `1.0.0-rc7`
+version stamp until the next tag.
 
 ## v1.0.0-rc6 — package fix: registry artifacts now bundle the full skill
 
@@ -115,7 +117,10 @@ build/skill/dme --synthetic-benchmark 1000
 
 ## Install the agent skill from a package
 
-The published 1.0.0rc5 artifacts are launcher-only and broken: the PyPI wheel ships `dme_package/launcher.py` plus package metadata, and the npm tarball ships only `bin/dme.cjs` and `package.json`. Neither artifact bundles the Rust source tree, SKILL.md, tests or reference documentation, so the packaged commands fail (`Packaged skill source missing` from the PyPI launcher; the npm wrapper shells out to a `dme_package/launcher.py` that is not in the tarball). 1.0.0rc6 fixes this: both registries now serve 1.0.0rc7, which bundles the launcher, Rust source, SKILL.md, scripts (except `package.py` and `test_packages.py` themselves), tests and references in every artifact (staged by `python3 scripts/package.py`; the npm `prepack` and Python `setup.py` guards reject unstaged raw `packaging/` trees, while the release path stages first and packs with `npm pack --ignore-scripts`), published by `.github/workflows/release.yml` on the `v*` tag. Do not install the older 1.0.0rc5 artifacts. The engine always ships from source as well — clone the repository and run `bash scripts/build.sh` (see the build-on-Linux section below). The Rust crate is not published on crates.io (`publish = false` in `Cargo.toml`); `cargo install` is not supported. The packages do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
+The published 1.0.0rc5 artifacts are launcher-only and broken: the PyPI wheel ships `dme_package/launcher.py` plus package metadata, and the npm tarball ships only `bin/dme.cjs` and `package.json`. Neither artifact bundles the Rust source tree, SKILL.md, tests or reference documentation, so the packaged commands fail (`Packaged skill source missing` from the PyPI launcher; the npm wrapper shells out to a `dme_package/launcher.py` that is not in the tarball). 1.0.0rc6 fixes this: both registries now serve 1.0.0rc7, which bundles the launcher, Rust source, SKILL.md, scripts (except `package.py` and `test_packages.py` themselves), tests and references in every artifact (staged by `python3 scripts/package.py`; the npm `prepack` and Python `setup.py` guards reject unstaged raw `packaging/` trees, while the release path stages first and packs with `npm pack --ignore-scripts`), published by `.github/workflows/release.yml` on the `v*` tag or a manual
+workflow dispatch. Do not install the older 1.0.0rc5 artifacts. The engine always ships from source as well — clone the repository and run `bash scripts/build.sh` (see the build-on-Linux section below). The Rust crate is not published on crates.io (`publish = false` in
+`Cargo.toml`), so there is no crates.io package to install with
+`cargo install`; build from source with `scripts/build.sh` instead. The packages do not bundle architecture-specific binaries, install runtime dependencies or execute install hooks. Linux/WSL only; existing Python 3.10+, Rust 1.85+ (Cargo/linker), FFmpeg/FFprobe with libx264/libx265, and Bash are required. npm additionally requires Node 18+.
 
 Published registry packages (release candidate; the npm `rc` dist-tag points at 1.0.0-rc.7, while `latest` and `next` still point at 1.0.0-rc.6 because the release workflow publishes prereleases with `--tag rc`, so pin the version to install rc7):
 
@@ -243,6 +248,11 @@ Run `build/skill/dme --synthetic-benchmark 1000` for 1,000 synthetic denoising v
 
 No network access is needed by the application itself for local inputs. Installing dependencies and using GitHub may require internet access.
 
-## License
+## Contributing and security
 
-[MIT](https://github.com/Furox-Art/deterministic-media-enhancer/blob/main/LICENSE).
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development gates and
+[SECURITY.md](SECURITY.md) for the supported-version table and reporting route.
+
+## License and citation
+
+MIT — see [LICENSE](LICENSE). Cite this software using [CITATION.cff](CITATION.cff).
