@@ -142,7 +142,7 @@ pub fn compare(a: &Frame, b: &Frame, m: &Metrics) -> Result<Comparison> {
         },
         edge_loss: if ea > 0 { (ea - eb) * 100 / ea } else { 0 },
         sharp_gain: if ne > 0 { (eb - ea) * 100 / ne } else { 0 },
-        block_delta: (measure(a).block - 100).max(0) - (measure(b).block - 100).max(0),
+        block_delta: (m.block - 100).max(0) - (measure(b).block - 100).max(0),
         ..Default::default()
     };
     c.accepted = c.mae <= 500
