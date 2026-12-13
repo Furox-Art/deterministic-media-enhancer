@@ -299,6 +299,9 @@ fn blind_api_paths() {
     assert_eq!(est_axis(&[], 32, 7, true), None);
     assert_eq!(est_axis(&[], 32, 12, false), None);
     assert_eq!(est_axis(&[0u8; 200], 32, 32, true), None);
+    // Size matches but the shorter axis makes the kernel-13 probe unusable.
+    assert_eq!(est_axis(&[0u8; 64], 8, 8, true), None);
+    assert_eq!(est_axis(&[0u8; 64], 8, 8, false), None);
 }
 #[test]
 fn est_axis_rejects_non_monotone_weak_and_ambiguous_profiles() {
