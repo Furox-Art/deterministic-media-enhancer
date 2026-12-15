@@ -162,13 +162,7 @@ pub fn pgm(data: &[u8], max_dim: usize, max_pixels: usize) -> Result<Vec<Frame>>
     }
     Ok(frames)
 }
-pub fn samples(
-    path: &str,
-    still: bool,
-    size: usize,
-    count: usize,
-    chain: &str,
-) -> Result<Vec<Frame>> {
+pub fn samples(path: &str, still: bool, size: usize, count: usize) -> Result<Vec<Frame>> {
     let mut vf = if still {
         String::new()
     } else {
@@ -177,10 +171,6 @@ pub fn samples(
     vf += &format!(
         r"crop=min(iw\,{size}):min(ih\,{size}):trunc((iw-ow)/16)*8:trunc((ih-oh)/16)*8:exact=1"
     );
-    if !chain.is_empty() {
-        vf += ",";
-        vf += chain
-    }
     vf += ",format=gray";
     let mut c = ff();
     c.args(["-t", "10"]);
@@ -575,5 +565,35 @@ mod tests {
         big.args(["-c", "printf 0123456789"]);
         assert!(capture(&mut big, 5).is_err());
         assert!(capture(&mut Command::new("false"), 10).is_err());
+    }
+    #[test]
+    fn candidate_samples_rejects_empty_chain_list() {
+        assert_eq!(
+            candidate_samples("in.png", true, 384, 4, &[])
+                .unwrap_err()
+                .to_string(),
+            "No candidate chains"
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn candidate_samples_rejects_oversized_branch() {
+        let script = r#"#!/bin/sh
+exec python3 - "$@" <<'PYEOF'
+import sys
+args = sys.argv[1:]
+for i, a in enumerate(args):
+    if a == "image2pipe":
+        open(args[i + 1], "wb").write(b"x" * (4 * 1024 * 1024 + 1))
+PYEOF
+"#;
+        let shim = crate::testutil::Shim::new(&[("ffmpeg", script)]);
+        let path = shim.path().join("in.png");
+        assert_eq!(
+            candidate_samples(path.to_str().unwrap(), true, 384, 4, &["".to_string()])
+                .unwrap_err()
+                .to_string(),
+            "Media capture limit or read failure"
+        );
     }
 }

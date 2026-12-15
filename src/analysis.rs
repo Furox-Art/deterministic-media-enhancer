@@ -67,7 +67,7 @@ pub fn measure(f: &Frame) -> Metrics {
     }
 }
 pub fn analyze(path: &str, still: bool) -> Result<Metrics> {
-    let m: Vec<_> = samples(path, still, 512, 8, "")?
+    let m: Vec<_> = samples(path, still, 512, 8)?
         .iter()
         .map(measure)
         .collect();
