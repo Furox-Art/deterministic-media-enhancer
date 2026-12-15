@@ -206,6 +206,73 @@ pub fn samples(
     ]);
     pgm(&capture(&mut c, 4 * 1024 * 1024)?, size, size * size)
 }
+/// Decode the source once and run every candidate chain over the same
+/// frames via a filter-graph split, so candidate scoring cannot diverge
+/// through repeated demux/decode variance and costs one decode total.
+pub fn candidate_samples(
+    path: &str,
+    still: bool,
+    size: usize,
+    count: usize,
+    chains: &[String],
+) -> Result<Vec<Vec<Frame>>> {
+    if chains.is_empty() {
+        return err("No candidate chains");
+    }
+    let stage = Stage::new(&std::env::temp_dir().join("dme-optimize.bin"))?;
+    let mut graph = String::from("[0:v]");
+    if !still {
+        graph += r"select=not(mod(n\,15)),";
+    }
+    graph += &format!(
+        r"crop=min(iw\,{size}):min(ih\,{size}):trunc((iw-ow)/16)*8:trunc((ih-oh)/16)*8:exact=1,split={}",
+        chains.len()
+    );
+    for i in 0..chains.len() {
+        graph += &format!("[b{i}]");
+    }
+    graph += ";";
+    for (i, chain) in chains.iter().enumerate() {
+        graph += &format!("[b{i}]");
+        if !chain.is_empty() {
+            graph += chain;
+            graph += ",";
+        }
+        graph += &format!("format=gray[o{i}];");
+    }
+    graph.pop();
+    let mut c = ff();
+    c.args(["-t", "10"]);
+    input(&mut c, path)?;
+    c.args(["-filter_complex", &graph, "-filter_threads", "1"]);
+    for i in 0..chains.len() {
+        c.args([
+            "-map",
+            &format!("[o{i}]"),
+            "-frames:v",
+            &if still { 1 } else { count }.to_string(),
+            "-fps_mode",
+            "passthrough",
+            "-threads",
+            "1",
+            "-c:v",
+            "pgm",
+            "-f",
+            "image2pipe",
+            &stage.file(&format!("branch{i}.pgm"))?,
+        ]);
+    }
+    run(&mut c)?;
+    let mut results = Vec::with_capacity(chains.len());
+    for i in 0..chains.len() {
+        let data = fs::read(stage.file(&format!("branch{i}.pgm"))?)?;
+        if data.len() > 4 * 1024 * 1024 {
+            return err("Media capture limit or read failure");
+        }
+        results.push(pgm(&data, size, size * size)?);
+    }
+    Ok(results)
+}
 pub fn full(path: &str) -> Result<Frame> {
     let mut c = ff();
     c.args(["-max_pixels", "67108864"]);

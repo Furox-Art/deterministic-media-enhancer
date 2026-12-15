@@ -210,30 +210,32 @@ pub fn candidates(m: &Metrics) -> Vec<(&'static str, String)> {
     v
 }
 pub fn optimize(path: &str, still: bool, m: &Metrics, scale: usize) -> Result<(String, String)> {
-    let base = samples(path, still, 384, 4, "")?;
+    let cands = candidates(m);
+    let chains: Vec<String> = cands.iter().map(|(_, chain)| chain.clone()).collect();
+    let results = candidate_samples(path, still, 384, 4, &chains)?;
+    let base_len = results[0].len();
     let mut best_score = 0;
     let mut best = ("baseline", String::new());
     let mut reports = Vec::new();
-    for (name, chain) in candidates(m) {
+    for ((name, chain), result) in cands.iter().zip(&results) {
         let (mut accepted, mut score) = (true, 0);
         if !chain.is_empty() {
-            let result = samples(path, still, 384, 4, &chain)?;
-            if result.len() != base.len() {
+            if result.len() != base_len {
                 return err("Optimization sample count differs");
             }
-            for (a, b) in base.iter().zip(&result) {
+            for (a, b) in results[0].iter().zip(result) {
                 let c = compare(a, b, m)?;
                 accepted &= c.accepted;
                 score += c.gain
             }
-            score /= base.len() as i64;
+            score /= base_len as i64;
         }
         reports.push(format!(
             r#"{{"name":"{name}","chain":"{chain}","accepted":{accepted},"score":{score}}}"#
         ));
         if accepted && score > 15 && score > best_score {
             best_score = score;
-            best = (name, chain)
+            best = (*name, chain.clone())
         }
     }
     let filter = if best.1.is_empty() {
@@ -414,11 +416,32 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn optimize_rejects_sample_count_change() {
-        let frame = "{ printf 'P5\\n4 4\\n255\\n'; head -c 16 /dev/zero; }";
-        let script = format!(
-            "#!/bin/sh\ncase \"$*\" in\n  *hqdn3d*) {frame}; {frame} ;;\n  *) {frame} ;;\nesac\n"
-        );
-        let shim = crate::testutil::Shim::new(&[("ffmpeg", &script)]);
+        // The optimizer decodes once and splits into per-candidate
+        // branches; this shim writes one frame per branch except the
+        // hqdn3d branch, which writes two, so the count guard must fire.
+        let script = r#"#!/bin/sh
+exec python3 - "$@" <<'PYEOF'
+import sys
+args = sys.argv[1:]
+graph = ""
+outs = []
+i = 0
+while i < len(args):
+    if args[i] == "-filter_complex" and i + 1 < len(args):
+        graph = args[i + 1]
+    if args[i] == "image2pipe" and i + 1 < len(args):
+        outs.append(args[i + 1])
+    i += 1
+segments = graph.split(";")
+frame = b"P5\n4 4\n255\n" + bytes(16)
+for idx, out in enumerate(outs):
+    seg = next((s for s in segments if s.rstrip().endswith("[o%d]" % idx)), "")
+    count = 2 if "hqdn3d" in seg else 1
+    with open(out, "wb") as fh:
+        fh.write(frame * count)
+PYEOF
+"#;
+        let shim = crate::testutil::Shim::new(&[("ffmpeg", script)]);
         let m = Metrics {
             frames: 1,
             noise: 200,

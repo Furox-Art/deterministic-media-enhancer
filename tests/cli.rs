@@ -272,7 +272,10 @@ fn analyze_reports_optimizer_json() {
     add_shim(
         &dir,
         "ffmpeg",
-        &format!("#!/bin/sh\ncat '{}'\n", noisy.display()),
+        &format!(
+            "#!/bin/sh\nexec python3 - \"$@\" <<'PYEOF'\nimport sys\nargs = sys.argv[1:]\ndata = open('{}', 'rb').read()\nif '-filter_complex' in args:\n    outs = [args[i + 1] for i, a in enumerate(args) if a == 'image2pipe']\n    for out in outs:\n        open(out, 'wb').write(data)\nelse:\n    sys.stdout.buffer.write(data)\nPYEOF\n",
+            noisy.display()
+        ),
     );
     let out = run_path(&dir, &["--analyze", &png, "2"]);
     assert!(out.status.success(), "{}", stderr(&out));
@@ -304,18 +307,7 @@ fn auto_falls_back_to_baseline_after_guard_rejection() {
         &dir,
         "ffmpeg",
         &format!(
-            "#!/bin/sh\ncase \" $* \" in\n  *\" pipe:1 \"*)\n    case \"$*\" in\n      \
-             *candidate.png*) cat '{}/candidate.pgm' ;;\n      \
-             *baseline.png*) cat '{}/baseline.pgm' ;;\n      \
-             *hqdn3d*) cat '{}/clean.pgm' ;;\n      \
-             *) cat '{}/noisy.pgm' ;;\n    esac ;;\n  *)\n    for last; do :; done\n    \
-             case \"$last\" in\n      *candidate.png*) cp '{}/candidate.pgm' \"$last\" ;;\n      \
-             *baseline.png*) cp '{}/baseline.pgm' \"$last\" ;;\n    esac ;;\nesac\n",
-            dir.display(),
-            dir.display(),
-            dir.display(),
-            dir.display(),
-            dir.display(),
+            "#!/bin/sh\nexec python3 - \"$@\" <<'PYEOF'\nimport pathlib\nimport sys\nargs = sys.argv[1:]\nroot = pathlib.Path('{}')\nif '-filter_complex' in args:\n    graph = args[args.index('-filter_complex') + 1]\n    segments = graph.split(';')\n    outs = [args[i + 1] for i, a in enumerate(args) if a == 'image2pipe']\n    for idx, out in enumerate(outs):\n        seg = next((s for s in segments if s.rstrip().endswith('[o%d]' % idx)), '')\n        src = 'clean.pgm' if 'hqdn3d' in seg else 'noisy.pgm'\n        pathlib.Path(out).write_bytes((root / src).read_bytes())\nelif 'pipe:1' in args:\n    joined = ' '.join(args)\n    if 'candidate.png' in joined:\n        sys.stdout.buffer.write((root / 'candidate.pgm').read_bytes())\n    elif 'baseline.png' in joined:\n        sys.stdout.buffer.write((root / 'baseline.pgm').read_bytes())\n    elif 'hqdn3d' in joined:\n        sys.stdout.buffer.write((root / 'clean.pgm').read_bytes())\n    else:\n        sys.stdout.buffer.write((root / 'noisy.pgm').read_bytes())\nelse:\n    last = args[-1]\n    if 'candidate.png' in last:\n        pathlib.Path(last).write_bytes((root / 'candidate.pgm').read_bytes())\n    elif 'baseline.png' in last:\n        pathlib.Path(last).write_bytes((root / 'baseline.pgm').read_bytes())\nPYEOF\n",
             dir.display()
         ),
     );
