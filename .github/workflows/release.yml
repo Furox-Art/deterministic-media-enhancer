@@ -103,7 +103,7 @@ jobs:
 
       - name: Stage and build release archives
         run: |
-          python -m pip install --upgrade "setuptools>=77" wheel build
+          python -m pip install -r constraints.txt
           python scripts/package.py --output build/packages
 
       - name: Install and run every archive end to end
@@ -194,7 +194,7 @@ jobs:
 
       - name: Stage and build release archives
         run: |
-          python -m pip install --upgrade "setuptools>=77" wheel build
+          python -m pip install -r constraints.txt
           python scripts/package.py --output build/packages
 
       - name: Install and run the npm archive end to end
