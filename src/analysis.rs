@@ -67,10 +67,7 @@ pub fn measure(f: &Frame) -> Metrics {
     }
 }
 pub fn analyze(path: &str, still: bool) -> Result<Metrics> {
-    let m: Vec<_> = samples(path, still, 512, 8)?
-        .iter()
-        .map(measure)
-        .collect();
+    let m: Vec<_> = samples(path, still, 512, 8)?.iter().map(measure).collect();
     let median = |field: fn(&Metrics) -> i64| {
         let mut v: Vec<_> = m.iter().map(field).collect();
         v.sort_unstable();
